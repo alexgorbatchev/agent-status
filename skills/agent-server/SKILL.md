@@ -8,6 +8,10 @@ metadata:
   status: current
 ---
 
+## Install the skill
+
+Use `agent-server skill install <dir>` to fetch this skill and companion files using Git. The command creates missing parent directories, refuses an existing `<dir>/agent-server`, and prints `installed: <path>`. Run `agent-server help skill install` for usage.
+
 ## `agent-server`
 
 Run the HTTP service against the database written by `agent-ingester`. Read routes use read-only SQLite transactions; mutations go to the configured ingester. The database must already exist. Startup and diagnostics go to stderr; the daemon leaves stdout empty. SIGINT or SIGTERM requests shutdown. Exit 0 means successful metadata output or shutdown; exit 1 means argument, startup, service, logging, or output failure.

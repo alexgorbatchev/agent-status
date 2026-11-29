@@ -8,6 +8,10 @@ metadata:
   status: current
 ---
 
+## Install the skill
+
+Use `agent-ingester skill install <dir>` to fetch this skill and companion files using Git. The command creates missing parent directories, refuses an existing `<dir>/agent-ingester`, and prints `installed: <path>`. Run `agent-ingester help skill install` for usage.
+
 ## Execution
 
 Run the daemon with a token matching agent-observer's AGENT_STATUS_TOKEN and

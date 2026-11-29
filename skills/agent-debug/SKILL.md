@@ -10,6 +10,10 @@ metadata:
 
 Use `AGENT=1` for compact results, `--json` for structured output where available, and native paths for inputs. Printed paths fold the home directory to `~`. Read [configuration](references/setup.md) for environment variables, discovery paths, logging, database search, and summarization providers.
 
+## Install the skill
+
+Use `agent-debug skill install <dir>` to fetch this skill and companion files using Git. The command creates missing parent directories, refuses an existing `<dir>/agent-debug`, and prints `installed: <path>`. Run `agent-debug help skill install` for usage.
+
 ## Workflow
 
 ```sh

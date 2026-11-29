@@ -8,6 +8,10 @@ metadata:
   status: current
 ---
 
+## Install the skill
+
+Use `agent-observer skill install <dir>` to fetch this skill and companion files using Git. The command creates missing parent directories, refuses an existing `<dir>/agent-observer`, and prints `installed: <path>`. Run `agent-observer help skill install` for usage.
+
 ## Execution
 
 Run the daemon on the machine that owns the agent sessions. Configure its
