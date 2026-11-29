@@ -49,7 +49,7 @@ Run `just <module> check` for a Rust package's strict formatting, Clippy, tests,
 
 # Operational References
 
-The CLI `skill` commands print installation pointers. The corresponding usage documents reside at repository-root paths:
+Each bare `skill` command prints an installation pointer. Run `<cli> skill install <dir>` to use Git to fetch the guide and its companion files into `<dir>/<cli>`. The usage documents live at these repository-root paths:
 
 - [Agent Debug](skills/agent-debug/SKILL.md)
 - [Agent Observer](skills/agent-observer/SKILL.md)

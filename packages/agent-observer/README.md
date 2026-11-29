@@ -26,7 +26,7 @@
 
 # Installation
 
-The local optimized executable is `bin/agent-observer`. This Rust workspace package has no published release artifact. Its skill installation pointer names the source repository; the matching Rust operational reference is available locally at [skills/agent-observer/SKILL.md](../../skills/agent-observer/SKILL.md).
+The local optimized executable is `bin/agent-observer`. This Rust workspace package has no published release artifact. Bare `skill` prints an installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-observer`. The reference is at [skills/agent-observer/SKILL.md](../../skills/agent-observer/SKILL.md).
 
 # Setup
 

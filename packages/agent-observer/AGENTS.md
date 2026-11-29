@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 11:01
-last_modified: 2026-10-14 22:41
+last_modified: 2026-11-29 11:59
 status: current
 ---
 
@@ -22,7 +22,7 @@ status: current
 - Keep origin-less project identities unique by canonical local root. Do not collapse different projects by basename.
 - Keep bearer tokens and URL credentials out of logs, help defaults, and diagnostics. Fold paths only for display through the shared helper.
 - Keep `../../skills/agent-observer/SKILL.md` synchronized in the same change as commands, flags, defaults, environment, outputs, or side effects. Update metadata and verify against the live Clap tree.
-- The skill command prints only the compiled installation pointer. Never embed the usage skill or read repository files at runtime.
+- Bare `skill` prints the compiled installation pointer offline. Keep the guide outside the binary. `skill install <dir>` uses Git to install it and its companion files under `<dir>/agent-observer`.
 
 ## Verification and boundaries
 

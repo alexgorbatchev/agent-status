@@ -26,7 +26,7 @@
 
 # Installation
 
-The local optimized executable is `bin/agent-server`. This Rust workspace package has no published release artifact. The skill installation pointer names the source repository; the matching Rust operational reference is [skills/agent-server/SKILL.md](../../skills/agent-server/SKILL.md).
+The local optimized executable is `bin/agent-server`. This Rust workspace package has no published release artifact. Bare `skill` prints an installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-server`. The reference is at [skills/agent-server/SKILL.md](../../skills/agent-server/SKILL.md).
 
 # Setup
 

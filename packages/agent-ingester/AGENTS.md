@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 12:27
-last_modified: 2026-10-14 22:41
+last_modified: 2026-11-29 11:59
 status: current
 ---
 
@@ -24,7 +24,7 @@ status: current
 - Refuse to unlink unrelated files, symlinks, active sockets, or replacement socket inodes. Notification backpressure evicts slow consumers rather than blocking ingestion.
 - Scrub excluded prompt keys recursively. Never print credentials, raw bearer tokens, or credential-bearing endpoint URLs. Pass terminal application names as subprocess arguments rather than AppleScript source.
 - Keep `../../skills/agent-ingester/SKILL.md` synchronized in the same change as commands, arguments, flags, defaults, environment, outputs, or side effects. Update metadata and compare it with the live command tree.
-- The skill command prints a compiled installation pointer, without reading repository files at runtime.
+- Bare `skill` prints a compiled installation pointer offline. `skill install <dir>` uses Git to install the guide and companion files under `<dir>/agent-ingester`.
 
 ## Verification and boundaries
 

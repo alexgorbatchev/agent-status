@@ -4,7 +4,7 @@ description: Use when operating agent-observer to monitor local coding-agent ses
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 11:01
-  last_modified: 2026-11-25 05:23
+  last_modified: 2026-11-29 11:59
   status: current
 ---
 

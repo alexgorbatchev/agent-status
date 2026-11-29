@@ -70,7 +70,7 @@ Explicit flags override environment defaults.
 | `--help` | `-h` | false | Print help. |
 | `--version` | `-V` | false | Print raw version. |
 
-`skill` prints the skill installation pointer. `completion bash|zsh|fish|powershell` prints a shell script. `help [COMMAND]...` prints command help. Their full interface, environment settings, API contracts, and examples are in [the operational skill](../../skills/agent-ingester/SKILL.md).
+Bare `skill` prints the installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-ingester`. `completion bash|zsh|fish|powershell` prints a shell script. `help [COMMAND]...` prints command help. The full interface, environment settings, API contracts, and examples are in [the operational skill](../../skills/agent-ingester/SKILL.md).
 
 # Behavior and limits
 

@@ -29,7 +29,7 @@
 
 # Installation
 
-This Rust workspace package has no published release artifact. Its build recipe targets `bin/agent-debug`; the matching operational reference is [skills/agent-debug/SKILL.md](../../skills/agent-debug/SKILL.md). The `skill` command prints an installation pointer to the source repository.
+This Rust workspace package has no published release artifact. Its build recipe targets `bin/agent-debug`; the operational reference is [skills/agent-debug/SKILL.md](../../skills/agent-debug/SKILL.md). Bare `skill` prints an installation pointer. `skill install <dir>` uses Git to fetch the reference and its companion files into `<dir>/agent-debug`.
 
 # Setup
 

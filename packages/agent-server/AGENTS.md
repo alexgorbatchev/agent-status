@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 13:43
-last_modified: 2026-10-14 22:41
+last_modified: 2026-11-29 11:59
 status: current
 ---
 
@@ -27,7 +27,7 @@ Serve read-only Agent Status queries and forward explicit mutations to the inges
 - Mutable forwarding gets one transport attempt and no redirects. Preserve JSON bytes, encode an ID once as a path component, and buffer responses before exposing a successful status.
 - Keep strict CSV flag parsing. Reject malformed quoting and extra records; size bounds follow the supplied argv value rather than document-size presets.
 - Print errors once on stderr without usage. Preserve offline metadata output, raw version bytes, agent-mode help alerts, and shared home-path folding.
-- Maintain `../../skills/agent-server/SKILL.md` in the same change as commands, arguments, flags, defaults, environments, outputs, or side effects. Update `last_modified`; compare it with the live command tree. The `skill` command prints the source installation pointer, not an embedded document.
+- Maintain `../../skills/agent-server/SKILL.md` in the same change as commands, arguments, flags, defaults, environments, outputs, or side effects. Update `last_modified` and compare the guide with the live command tree. Bare `skill` prints the source installation pointer offline. `skill install <dir>` uses Git to install the guide and companion files under `<dir>/agent-server`.
 
 ## Verification and boundaries
 
