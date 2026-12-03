@@ -48,7 +48,7 @@ export async function focusAgent(
   }
 }
 
-export interface IDismissCompletionResponse {
+export interface IAgentActionResponse {
   ok: boolean;
   error?: string;
 }
@@ -57,7 +57,7 @@ export async function dismissCompletion(
   agentId: string,
   apiBaseUrl?: string,
   token: string = DEFAULT_DEV_TOKEN,
-): Promise<IDismissCompletionResponse> {
+): Promise<IAgentActionResponse> {
   const baseUrl = resolveApiBaseUrl(apiBaseUrl);
   try {
     const response = await fetch(`${baseUrl}/api/v1/agents/${encodeURIComponent(agentId)}`, {
@@ -92,17 +92,12 @@ export async function dismissCompletion(
   }
 }
 
-export interface ISetAgentVisibilityResponse {
-  ok: boolean;
-  error?: string;
-}
-
 export async function setAgentVisibility(
   agentId: string,
   isHidden: boolean,
   apiBaseUrl?: string,
   token: string = DEFAULT_DEV_TOKEN,
-): Promise<ISetAgentVisibilityResponse> {
+): Promise<IAgentActionResponse> {
   const baseUrl = resolveApiBaseUrl(apiBaseUrl);
   try {
     const response = await fetch(`${baseUrl}/api/v1/agents/${encodeURIComponent(agentId)}`, {

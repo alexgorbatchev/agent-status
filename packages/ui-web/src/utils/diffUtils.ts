@@ -1,32 +1,5 @@
 import { diffLines, diffWordsWithSpace } from "diff";
-import type { IFileModification } from "../types/types";
-
-export interface IWordToken {
-  type: "add" | "del" | "same";
-  value: string;
-}
-
-export interface IDiffLine {
-  type: "add" | "del" | "ctx";
-  oldLineNumber?: number;
-  newLineNumber?: number;
-  content: string;
-  wordTokens?: IWordToken[];
-}
-
-export interface IDiffHunk {
-  header?: string;
-  lines: IDiffLine[];
-}
-
-export type FileDiffAction = "EDIT" | "WRITE";
-
-export interface IFileModificationPayload {
-  action: FileDiffAction;
-  filePath: string;
-  hunks?: IDiffHunk[];
-  content?: string;
-}
+import type { IFileModification, IDiffLine, IDiffHunk, IWordToken } from "../types/types";
 
 function splitLines(text: string): string[] {
   const lines = text.split("\n");
@@ -129,7 +102,7 @@ function buildHunkFromStrings(oldStr: string, newStr: string, header?: string): 
   };
 }
 
-function parseUnifiedPatch(patchText: string, fallbackPath: string): IFileModificationPayload {
+function parseUnifiedPatch(patchText: string, fallbackPath: string): IFileModification {
   const lines = splitLines(patchText);
   let filePath = fallbackPath;
   const hunks: IDiffHunk[] = [];
@@ -283,7 +256,7 @@ export function parseFileModification(
   toolName?: string | null,
   toolInput?: Record<string, unknown> | null,
   fileModification?: IFileModification | null,
-): IFileModificationPayload | null {
+): IFileModification | null {
   if (fileModification) {
     if (fileModification.action === "WRITE") {
       return {

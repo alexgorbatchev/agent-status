@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { fn, expect, within } from "@storybook/test";
+import { fn, expect, within } from "storybook/test";
 import { AgentCategoryGrids } from "../AgentCategoryGrids";
 import { fixture_agentStateRunning, fixture_agentStateIdle, fixture_agentStateExited } from "./fixtures";
 

@@ -1,15 +1,13 @@
-import type { ITelemetryFrame } from "../types";
+import type { ITelemetryFrame, VoidCallback } from "../types";
 import { correlateTelemetryFrames } from "./correlateTelemetryFrames";
 
-export type LogBufferListener = () => void;
-export type LogBufferUnsubscribe = () => void;
 export type LogBufferInit = number | readonly ITelemetryFrame[];
 
 export const DEFAULT_LOG_BUFFER_CAPACITY = 500;
 
 export class LogBuffer {
   private frames: readonly ITelemetryFrame[] = [];
-  private readonly listeners: Set<LogBufferListener> = new Set<LogBufferListener>();
+  private readonly listeners: Set<VoidCallback> = new Set<VoidCallback>();
   private readonly maxCapacity: number;
 
   public constructor(maxCapacity?: number);
@@ -25,7 +23,7 @@ export class LogBuffer {
     }
   }
 
-  public subscribe = (listener: LogBufferListener): LogBufferUnsubscribe => {
+  public subscribe = (listener: VoidCallback): VoidCallback => {
     this.listeners.add(listener);
     return (): void => {
       this.listeners.delete(listener);

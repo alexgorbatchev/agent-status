@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { fn, userEvent, expect, within } from "@storybook/test";
+import { fn, userEvent, expect, within } from "storybook/test";
 import { EnvironmentGroup } from "../EnvironmentGroup";
 import { fixture_environmentInfo, fixture_agentStateRunning } from "./fixtures";
 
@@ -22,7 +22,7 @@ const Default: Story = {
     const canvas = within(canvasElement);
     const group = canvas.getByTestId("EnvironmentGroup");
     await expect(group).toBeInTheDocument();
-    await expect(canvas.getByTestId("EnvironmentGroup--title")).toHaveTextContent("work-macbook");
+    await expect(canvas.getByRole("heading", { name: "work-macbook" })).toBeInTheDocument();
 
     // Exercise user interaction: selecting an agent card inside this environment group
     const card = canvas.getByTestId("AgentCard");

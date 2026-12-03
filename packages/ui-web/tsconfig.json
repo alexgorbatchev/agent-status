@@ -13,5 +13,5 @@
     "esModuleInterop": true,
     "types": ["bun-types"]
   },
-  "include": ["src/**/*", "e2e/**/*", "playwright.config.ts"]
+  "include": ["src/**/*", "e2e/**/*", "playwright.config.ts", ".storybook/**/*.ts"]
 }

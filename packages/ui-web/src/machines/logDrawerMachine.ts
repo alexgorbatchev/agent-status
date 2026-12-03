@@ -1,3 +1,4 @@
+import type { VoidCallback } from "../types";
 import { setup, assign, fromPromise, fromCallback } from "xstate";
 import type { ITelemetryFrame } from "../types";
 import { LogBuffer } from "../utils/LogBuffer";
@@ -8,7 +9,6 @@ import type {
   ILogDrawerMachineInput,
   IFetchHistoryArgs,
   IStreamLiveTailArgs,
-  StreamCleanupFn,
 } from "./types";
 
 function isTelemetryFrame(value: unknown): value is ITelemetryFrame {
@@ -55,7 +55,7 @@ export const logDrawerMachine = setup({
       return [];
     }),
 
-    streamLiveTail: fromCallback(({ input, sendBack }: IStreamLiveTailArgs): StreamCleanupFn => {
+    streamLiveTail: fromCallback(({ input, sendBack }: IStreamLiveTailArgs): VoidCallback => {
       if (!input.agentId || typeof EventSource === "undefined") {
         return (): void => {};
       }

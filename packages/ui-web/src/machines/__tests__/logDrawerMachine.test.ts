@@ -1,10 +1,11 @@
+import type { VoidCallback } from "../../types";
 import { describe, it, expect, mock } from "bun:test";
 import assert from "node:assert";
 import { createActor, fromPromise, fromCallback } from "xstate";
 import { logDrawerMachine } from "../logDrawerMachine";
 import { LogBuffer } from "../../utils/LogBuffer";
 import type { ITelemetryFrame, IWindowWithAgentStatus } from "../../types";
-import type { IFetchHistoryArgs, StreamCleanupFn } from "../types";
+import type { IFetchHistoryArgs } from "../types";
 import {
   fixture_machineAgent1,
   fixture_machineAgent2,
@@ -14,7 +15,6 @@ import {
 
 type EventHandler = (event: MessageEvent) => void;
 type ErrorHandler = (event: Event) => void;
-type VoidCallback = () => void;
 type FetchInput = RequestInfo | URL;
 
 interface IGlobalScope {
@@ -92,7 +92,7 @@ describe("logDrawerMachine State Machine", () => {
         fetchHistory: fromPromise(async (): Promise<ITelemetryFrame[]> => {
           return [fixture_machineTelemetryFrame1];
         }),
-        streamLiveTail: fromCallback((): StreamCleanupFn => {
+        streamLiveTail: fromCallback((): VoidCallback => {
           return (): void => {};
         }),
       },
@@ -121,7 +121,7 @@ describe("logDrawerMachine State Machine", () => {
         fetchHistory: fromPromise(async (): Promise<ITelemetryFrame[]> => {
           return Promise.reject(new Error("HTTP 500: Internal Server Error"));
         }),
-        streamLiveTail: fromCallback((): StreamCleanupFn => {
+        streamLiveTail: fromCallback((): VoidCallback => {
           return (): void => {};
         }),
       },
@@ -151,7 +151,7 @@ describe("logDrawerMachine State Machine", () => {
           const next = fetchPromises.shift();
           return next ?? Promise.resolve([]);
         }),
-        streamLiveTail: fromCallback((): StreamCleanupFn => {
+        streamLiveTail: fromCallback((): VoidCallback => {
           return (): void => {};
         }),
       },
@@ -182,7 +182,7 @@ describe("logDrawerMachine State Machine", () => {
         fetchHistory: fromPromise(async (): Promise<ITelemetryFrame[]> => {
           return [];
         }),
-        streamLiveTail: fromCallback(({ sendBack }): StreamCleanupFn => {
+        streamLiveTail: fromCallback(({ sendBack }): VoidCallback => {
           sendSSEError = (): void => {
             sendBack({ type: "SSE_ERROR", error: "Stream interrupted" });
           };
@@ -212,7 +212,7 @@ describe("logDrawerMachine State Machine", () => {
         fetchHistory: fromPromise(async (): Promise<ITelemetryFrame[]> => {
           return [];
         }),
-        streamLiveTail: fromCallback(({ sendBack }): StreamCleanupFn => {
+        streamLiveTail: fromCallback(({ sendBack }): VoidCallback => {
           sendSSEError = (): void => {
             sendBack({ type: "SSE_ERROR", error: "Stream error" });
           };
@@ -257,7 +257,7 @@ describe("logDrawerMachine State Machine", () => {
             });
           });
         }),
-        streamLiveTail: fromCallback((): StreamCleanupFn => {
+        streamLiveTail: fromCallback((): VoidCallback => {
           return (): void => {};
         }),
       },
@@ -295,7 +295,7 @@ describe("logDrawerMachine State Machine", () => {
             });
           });
         }),
-        streamLiveTail: fromCallback((): StreamCleanupFn => {
+        streamLiveTail: fromCallback((): VoidCallback => {
           return (): void => {};
         }),
       },
@@ -329,7 +329,7 @@ describe("logDrawerMachine State Machine", () => {
         fetchHistory: fromPromise(async (): Promise<ITelemetryFrame[]> => {
           return [];
         }),
-        streamLiveTail: fromCallback((): StreamCleanupFn => {
+        streamLiveTail: fromCallback((): VoidCallback => {
           return (): void => {
             sseCleanedUp = true;
           };
@@ -359,7 +359,7 @@ describe("logDrawerMachine State Machine", () => {
         fetchHistory: fromPromise(async (): Promise<ITelemetryFrame[]> => {
           return [fixture_machineTelemetryFrame1];
         }),
-        streamLiveTail: fromCallback((): StreamCleanupFn => {
+        streamLiveTail: fromCallback((): VoidCallback => {
           return (): void => {};
         }),
       },
@@ -496,7 +496,7 @@ describe("logDrawerMachine State Machine", () => {
           fetchCount++;
           return [fixture_machineTelemetryFrame1];
         }),
-        streamLiveTail: fromCallback((): StreamCleanupFn => {
+        streamLiveTail: fromCallback((): VoidCallback => {
           return (): void => {};
         }),
       },
@@ -546,7 +546,7 @@ describe("logDrawerMachine State Machine", () => {
         fetchHistory: fromPromise(async (): Promise<ITelemetryFrame[]> => {
           return [];
         }),
-        streamLiveTail: fromCallback(({ sendBack }): StreamCleanupFn => {
+        streamLiveTail: fromCallback(({ sendBack }): VoidCallback => {
           triggerSSEError = (): void => {
             sendBack({ type: "SSE_ERROR", error: "Stream error" });
           };

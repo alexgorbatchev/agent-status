@@ -1,6 +1,6 @@
 import React from "react";
 import type { Meta, StoryObj } from "@storybook/react";
-import { fn, userEvent, expect, within } from "@storybook/test";
+import { fn, userEvent, expect, within } from "storybook/test";
 import { AgentGroupSection } from "../AgentGroupSection";
 import {
   fixture_agentStateRunning,

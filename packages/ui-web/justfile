@@ -20,10 +20,15 @@ build:
 storybook *args:
     bun run storybook {{ args }}
 
+# Run Storybook plays with Bun and Playwright; full runs write Monocart coverage
+test-stories pattern="":
+    AGENT_STATUS_STORY_PATTERN={{quote(pattern)}} bun --bun ./node_modules/.bin/playwright test --config .storybook/playwright.config.ts
+
 # Run policy checks and TypeScript compiler check
 lint:
     bun run check
-    bun x tsc --noEmit
+    bun node_modules/@typescript/native/bin/tsc --noEmit
+    bun ts-unused tsconfig.json
 
 # Run policy checks followed by unit test suite
 test:

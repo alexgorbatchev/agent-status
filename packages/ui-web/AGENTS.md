@@ -7,6 +7,7 @@ Web frontend dashboard for agent-status built with React 19, Tailwind CSS v4, Lu
 - Setup: `just setup`
 - Dev: `just run`
 - Storybook: `just storybook`
+- Storybook play tests: `just test-stories [pattern]` runs the Bun runner through Playwright; a full run writes Monocart HTML and LCOV coverage under `.cache/coverage/stories/`.
 - Build: `just build`
 - Test: `just test`
 - Test E2E: `just test-e2e` (builds the observer, ingester, and server and installs the pinned Chromium first)

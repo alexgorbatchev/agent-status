@@ -1,5 +1,4 @@
 import type React from "react";
-import type { IFileModificationPayload } from "../utils/diffUtils";
 import type { LogBuffer } from "../utils/LogBuffer";
 import type {
   IAgentState,
@@ -13,7 +12,6 @@ import type {
 } from "../types";
 
 export type AgentSelectCallback = (agent: IAgentState) => void;
-export type AgentToggleHideCallback = (agent: IAgentState) => void;
 
 export interface IStatusBadgeConfig {
   label: string;
@@ -93,7 +91,7 @@ export interface IProjectGroupProps {
   agents: IAgentState[];
   treeGroup?: IProjectTreeGroup;
   onSelectAgent: AgentSelectCallback;
-  onToggleHide?: AgentToggleHideCallback;
+  onToggleHide?: AgentSelectCallback;
   onAcknowledgeCompletion?: (agentId: string) => void;
 }
 
@@ -122,7 +120,7 @@ export interface IAgentCategoryGridsProps {
   projectName?: string;
   hideWorktreeBadge?: boolean;
   onSelectAgent: AgentSelectCallback;
-  onToggleHide?: AgentToggleHideCallback;
+  onToggleHide?: AgentSelectCallback;
   onAcknowledgeCompletion?: (agentId: string) => void;
 }
 
@@ -174,5 +172,5 @@ export interface ITokenUsageBarProps {
 }
 
 export interface IDiffViewerProps {
-  payload: IFileModificationPayload;
+  payload: IFileModification;
 }

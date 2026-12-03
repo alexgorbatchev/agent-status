@@ -101,6 +101,7 @@ jobs:
       - run: cargo fetch --locked
       - run: just ui setup
       - run: just ui test-e2e
+      - run: just ui test-stories
       - run: git diff --exit-code -- Cargo.lock
       - name: Upload E2E diagnostics
         if: failure()
@@ -110,4 +111,7 @@ jobs:
           path: |
             .state/e2e-logs/
             packages/ui-web/test-results/
+            packages/ui-web/.tmp/storybook-results/
+            packages/ui-web/.cache/coverage/stories/
+          include-hidden-files: true
           if-no-files-found: ignore

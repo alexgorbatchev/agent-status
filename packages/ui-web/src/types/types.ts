@@ -1,3 +1,5 @@
+export type VoidCallback = () => void;
+
 export type LifecycleState = "RUNNING" | "EXITED";
 
 export type ActivityState = "BUSY" | "WAITING_QUESTION" | "ERROR" | "RATE_LIMITED" | "IDLE";
@@ -83,8 +85,6 @@ export interface IAgentActivity {
   lastError: string | null;
   rateLimitResetAt?: number | null;
   retryAfterSeconds?: number | null;
-  model?: string | null;
-  contextWindow?: number | null;
   contextFullness?: number | null;
   usage: ITokenUsage;
   cost: ICostInfo | null;
@@ -148,9 +148,6 @@ export interface ITelemetryFrameData {
   fileModification?: IFileModification | null;
   toolOutput: string | null;
   isError: boolean | null;
-  isRateLimit?: boolean | null;
-  rateLimitResetAt?: number | null;
-  retryAfterSeconds?: number | null;
   exitCode: number | null;
   durationMs?: number | null;
   question: string | null;

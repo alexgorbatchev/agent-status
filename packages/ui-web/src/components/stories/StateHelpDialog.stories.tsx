@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { fn, userEvent, expect, within } from "@storybook/test";
+import { fn, userEvent, expect, within } from "storybook/test";
 import { StateHelpDialog } from "../StateHelpDialog";
 
 const meta: Meta<typeof StateHelpDialog> = {

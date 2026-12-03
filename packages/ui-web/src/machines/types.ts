@@ -38,7 +38,6 @@ export interface IStreamLiveTailInput {
   logBuffer: LogBuffer;
 }
 
-export type StreamCleanupFn = () => void;
 export type StreamLiveTailSendBack = (event: LogDrawerMachineEvent) => void;
 
 export interface IFetchHistoryArgs {
@@ -50,5 +49,3 @@ export interface IStreamLiveTailArgs {
   input: IStreamLiveTailInput;
   sendBack: StreamLiveTailSendBack;
 }
-
-export type LogDrawerStateValue = "idle" | "fetchingHistory" | "streamingLive" | "reconnecting" | "error";

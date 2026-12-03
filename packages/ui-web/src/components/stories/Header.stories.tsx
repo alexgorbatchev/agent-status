@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { expect, within } from "@storybook/test";
+import { expect, within } from "storybook/test";
 import { Header } from "../Header";
 import { fixture_agentStateRunning, fixture_agentStateWaitingQuestion, fixture_environmentInfo } from "./fixtures";
 

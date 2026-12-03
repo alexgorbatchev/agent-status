@@ -1,6 +1,6 @@
 import React from "react";
 import type { Meta, StoryObj } from "@storybook/react";
-import { expect, within, userEvent } from "@storybook/test";
+import { expect, within, userEvent } from "storybook/test";
 import { ViewSwitcher } from "../ViewSwitcher";
 import { Layers, Server } from "lucide-react";
 

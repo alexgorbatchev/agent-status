@@ -9,6 +9,7 @@
 /packages/*/bin/
 /packages/*/.tmp/
 /packages/ui-web/node_modules/
+/packages/ui-web/.cache/
 /packages/ui-web/dist/
 /packages/ui-web/test-results/
 /packages/ui-web/playwright-report/
