@@ -21,7 +21,7 @@ This repository preserves the Agent Status source monorepo boundary. Its six Car
 - Keep each CLI's repository-root operational skill synchronized with changes to its live command interface. Preserve installation-pointer behavior.
 - Keep devhost's API and dashboard on the same hostname. Use the `DEVHOST_DEV_EXT` environment variable for its suffix and keep machine-specific overrides in the ignored `.envrc.local`.
 - Scope formatters to the intended package; `cargo fmt --all` may also visit external path dependencies.
-- Runtime changes require behavioral red/green evidence, genuine implementation-disable/restoration proof, and at least 90% measured line coverage. Structural path-only changes use relevant interface tests and Cargo validation without redundant coverage runs.
+- For executable behavior changes, add or update meaningful behavioral tests and apply the coverage scope and metrics in the `programming` skill. Record failing-before and passing-after evidence. Temporarily disable the behavior to prove the test fails, then restore it. Structural path-only changes use relevant interface tests and Cargo validation without redundant coverage runs.
 - Use `.tmp/` for evidence and temporary files. Retain original source provenance, licenses, binaries, regression fixtures, and recorded verification limits.
 - For ticket changes, use the issue-tracker, programming, and github-pr skills. Work in an isolated worktree and require independent PR review and passing CI before fast-forward integration.
 - Inherit the parent Rust instructions for build-storage coordination, skills consultation, isolation, and sensitive information. Never contact live services, read unrelated credentials, commit, push, or publish without explicit authorization.
