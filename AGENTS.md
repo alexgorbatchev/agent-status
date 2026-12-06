@@ -19,7 +19,7 @@ This repository preserves the Agent Status source monorepo boundary. Its six Car
 
 - Keep native shared types and transactional schema operations in the owning workspace packages. Preserve the distinction between ingester writes and server read-only queries.
 - Keep each CLI's repository-root operational skill synchronized with changes to its live command interface. Preserve installation-pointer behavior.
-- Keep devhost's API and dashboard on the same hostname. Use the `DEVHOST_DEV_EXT` environment variable for its suffix and keep machine-specific overrides in the ignored `.envrc.local`.
+- Keep devhost's API and dashboard on the same short host label; devhost appends the machine's domain suffix. Keep machine-specific environment overrides in the ignored `.envrc.local`.
 - Scope formatters to the intended package; `cargo fmt --all` may also visit external path dependencies.
 - For executable behavior changes, add or update meaningful behavioral tests and apply the coverage scope and metrics in the `programming` skill. Record failing-before and passing-after evidence. Temporarily disable the behavior to prove the test fails, then restore it. Structural path-only changes use relevant interface tests and Cargo validation without redundant coverage runs.
 - Use `.tmp/` for evidence and temporary files. Retain original source provenance, licenses, binaries, regression fixtures, and recorded verification limits.
