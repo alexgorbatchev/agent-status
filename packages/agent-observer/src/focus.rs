@@ -15,6 +15,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 mod tests;
 
 type Work<'a> = Pin<Box<dyn Future<Output = ObserverMessage> + Send + 'a>>;
+const MAX_CLOCK_SKEW_MS: i64 = 1_000;
 
 pub(crate) struct Connection<'a> {
     local: Option<&'a LocalFocus>,
@@ -72,14 +73,10 @@ impl<'a> Connection<'a> {
                 let cancel = self.cancel.child_token();
                 self.work.push(Box::pin(async move {
                     let _guard = cancel.clone().drop_guard();
-                    let remaining = request.expires_at.saturating_sub(wall_time());
                     let outcome = if request.run_id.is_empty() || request.run_id.len() > 256 {
                         Outcome::NoTarget
-                    } else if !(1..=TIMEOUT_MS).contains(&remaining) {
-                        Outcome::TimedOut
-                    } else {
-                        let deadline =
-                            tokio::time::Instant::now() + Duration::from_millis(remaining as u64);
+                    } else if let Some(budget) = focus_budget(request.expires_at, wall_time()) {
+                        let deadline = tokio::time::Instant::now() + budget;
                         tokio::time::timeout_at(
                             deadline,
                             local.focus(
@@ -92,6 +89,8 @@ impl<'a> Connection<'a> {
                         )
                         .await
                         .unwrap_or(Outcome::TimedOut)
+                    } else {
+                        Outcome::TimedOut
                     };
                     response(request, outcome)
                 }));
@@ -112,6 +111,13 @@ impl<'a> Connection<'a> {
             None => std::future::pending().await,
         }
     }
+}
+
+fn focus_budget(expires_at: i64, local_time: i64) -> Option<Duration> {
+    let remaining = expires_at.saturating_sub(local_time);
+    (1..=TIMEOUT_MS + MAX_CLOCK_SKEW_MS)
+        .contains(&remaining)
+        .then(|| Duration::from_millis(remaining.min(TIMEOUT_MS) as u64))
 }
 
 fn response(request: Request, outcome: Outcome) -> ObserverMessage {
