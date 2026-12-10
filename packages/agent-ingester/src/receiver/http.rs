@@ -77,7 +77,7 @@ pub(super) async fn focus(State(receiver): State<Receiver>, Path(id): Path<Strin
     let action = focus_agent(&receiver, id, expires_at, deadline);
     let outcome = match tokio::time::timeout_at(deadline, action).await {
         Ok(Ok(outcome)) => outcome,
-        Ok(Err(response)) => return response,
+        Ok(Err((status, message))) => return json_error(status, message),
         Err(_) => Outcome::TimedOut,
     };
     match outcome {
@@ -117,7 +117,7 @@ async fn focus_agent(
     id: String,
     expires_at: i64,
     deadline: tokio::time::Instant,
-) -> Result<Outcome, Response> {
+) -> Result<Outcome, (StatusCode, &'static str)> {
     let broker = receiver.0.focus.clone();
     let local = receiver.0.local_environment.clone();
     let (target, result) = match receiver
@@ -144,17 +144,17 @@ async fn focus_agent(
         Ok(value) => value,
         Err(owner::Error::Ingestion(ingestion::Error::Store(
             agent_status_store::Error::NotFound,
-        ))) => return Err(json_error(StatusCode::NOT_FOUND, "agent not found")),
+        ))) => return Err((StatusCode::NOT_FOUND, "agent not found")),
         Err(error) => {
             tracing::error!(%error, "focus target lookup failed");
-            return Err(json_error(
+            return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "terminal focus lookup failed",
             ));
         }
     };
     let Some(target) = target else {
-        return Err(json_error(StatusCode::CONFLICT, "agent is exited"));
+        return Err((StatusCode::CONFLICT, "agent is exited"));
     };
     match result {
         Some(Ok((token, incoming))) => {
