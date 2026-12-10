@@ -49,6 +49,45 @@ With [devhost](https://github.com/alexgorbatchev/devhost) configured, `just star
 
 Run `just <module> check` for a Rust package's strict formatting, Clippy, tests, and coverage gate, or `just check` for the workspace. `just ui test-e2e` builds the native daemons and exercises the dashboard in Chromium.
 
+# Run in Containers
+
+Build both images from the repository root.
+
+```sh
+docker build --file Dockerfile.backend --tag agent-status-backend .
+docker build --file Dockerfile.dashboard --tag agent-status-dashboard .
+```
+
+The backend starts the ingester before the read-only API server. Mount a named volume at `/data` to keep the SQLite database and ingest credentials across container replacements. If you use a bind mount, make the directory writable by UID and GID `10001`.
+
+Set `AGENT_STATUS_TOKEN` to a private ingester operator token. `AGENT_STATUS_INGESTER_TOKEN` defaults to that token and must match it when set. The API forwards this credential internally for writes and token management. The API expects an authenticated reverse proxy by default. For direct API clients, `AGENT_STATUS_SERVER_TOKEN` enables separate client bearer authentication. Set optional provider keys as described in the [ingester guide](packages/agent-ingester/README.md).
+
+For a local run, bind the ports to loopback and set `AGENT_STATUS_TOKEN` in your shell before starting the backend.
+
+```sh
+export AGENT_STATUS_TOKEN="$(openssl rand -hex 32)"
+docker run --rm -d --name agent-status-backend \
+  --env AGENT_STATUS_TOKEN --env AGENT_STATUS_NO_SUMMARIZE=1 \
+  --mount type=volume,source=agent-status-data,target=/data \
+  -p 127.0.0.1:4501:4501 -p 127.0.0.1:4502:4502 agent-status-backend
+docker run --rm -d --name agent-status-dashboard \
+  -p 127.0.0.1:3000:8080 agent-status-dashboard
+curl --fail http://127.0.0.1:4501/healthz
+curl --fail http://127.0.0.1:4502/api/v1/status
+```
+
+Open [the local dashboard](http://localhost:3000) and use the Tokens button to issue a credential for each observer. For a deployment, keep the container ports private and route requests through a TLS reverse proxy.
+
+| Host | Request paths | Target |
+| :--- | :--- | :--- |
+| Authenticated dashboard | `/api/*`, `/ws/*` | Backend API on port 4502 |
+| Authenticated dashboard | All other paths | Dashboard on port 8080 |
+| Public observer ingress | Exactly `/ws/ingest` and `/healthz` | Backend ingester on port 4501 |
+
+Preserve the dashboard host header, support WebSocket upgrades, and stream SSE responses. The HTTPS dashboard uses its own origin for API requests. Reject every other path on the public ingest host, including the ingester's internal API. Configure observers with the public `wss://` ingress URL and their issued tokens.
+
+The backend health check probes both HTTP services. To change their listen addresses and health-check targets, set `AGENT_STATUS_INGESTER_ADDR` or `AGENT_STATUS_SERVER_ADDR`.
+
 # Operational References
 
 Each bare `skill` command prints an installation pointer. Run `<cli> skill install <dir>` to use Git to fetch the guide and its companion files into `<dir>/<cli>`. The usage documents live at these repository-root paths:

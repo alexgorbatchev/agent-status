@@ -1,7 +1,7 @@
 import tailwindPlugin from "bun-plugin-tailwind";
 
 const result = await Bun.build({
-  entrypoints: ["src/main.tsx"],
+  entrypoints: ["src/index.html"],
   outdir: "dist",
   minify: true,
   plugins: [tailwindPlugin],

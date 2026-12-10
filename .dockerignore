@@ -1,0 +1,9 @@
+**
+!Cargo.toml
+!Cargo.lock
+!packages/*/Cargo.toml
+!packages/agent-status-store/README.md
+!packages/*/src/**
+!packages/ui-web/package.json
+!packages/ui-web/bun.lock
+!docker/backend.sh

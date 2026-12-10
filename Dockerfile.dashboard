@@ -1,0 +1,17 @@
+FROM oven/bun:1.4.4 AS build
+WORKDIR /ui
+
+COPY packages/ui-web/package.json packages/ui-web/bun.lock ./
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
+
+COPY packages/ui-web/src ./src
+RUN bun run build
+
+FROM caddy:2.10.2-alpine
+COPY --from=build /ui/dist/ /srv/
+USER 10001:10001
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s \
+    CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+ENTRYPOINT ["caddy", "file-server", "--root", "/srv", "--listen", ":8080"]
+CMD []
