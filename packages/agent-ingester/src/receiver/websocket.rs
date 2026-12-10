@@ -15,9 +15,19 @@ pub(super) async fn upgrade(
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    if !authorized(&headers, &receiver.0.token) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized\n").into_response();
-    }
+    // Operator connections are never revoked; stored-token connections close on revocation.
+    let revoked = if authorized(&headers, &receiver.0.token) {
+        CancellationToken::new()
+    } else {
+        match receiver.authenticate_stored(&headers).await {
+            Ok(Some(revoked)) => revoked,
+            Ok(None) => return (StatusCode::UNAUTHORIZED, "Unauthorized\n").into_response(),
+            Err(error) => {
+                tracing::error!(%error, "ingest token lookup failed");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        }
+    };
     if receiver.0.cancel.is_cancelled() {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
@@ -32,14 +42,14 @@ pub(super) async fn upgrade(
         .on_failed_upgrade(|error| tracing::debug!(%error,"WebSocket upgrade failed"))
         .on_upgrade(move |socket| async move {
             let _guard = guard;
-            receiver.connection(socket).await
+            receiver.connection(socket, revoked).await
         })
 }
 impl Receiver {
-    async fn connection(&self, mut socket: WebSocket) {
+    async fn connection(&self, mut socket: WebSocket, revoked: CancellationToken) {
         let mut environment = String::new();
         loop {
-            let message = tokio::select! {biased;_=self.0.cancel.cancelled()=>return,message=socket.recv()=>match message {Some(Ok(message))=>message,_=>return}};
+            let message = tokio::select! {biased;_=self.0.cancel.cancelled()=>return,_=revoked.cancelled()=>return,message=socket.recv()=>match message {Some(Ok(message))=>message,_=>return}};
             let Message::Text(text) = message else {
                 continue;
             };
@@ -58,7 +68,7 @@ impl Receiver {
             if let Some(response) = response {
                 let text =
                     serde_json::to_string(&response).expect("ingester response is serializable");
-                tokio::select! {biased;_=self.0.cancel.cancelled()=>return,result=socket.send(Message::Text(text.into()))=>if result.is_err() {return;}}
+                tokio::select! {biased;_=self.0.cancel.cancelled()=>return,_=revoked.cancelled()=>return,result=socket.send(Message::Text(text.into()))=>if result.is_err() {return;}}
             }
         }
     }

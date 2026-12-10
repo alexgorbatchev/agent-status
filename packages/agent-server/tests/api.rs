@@ -394,26 +394,87 @@ async fn patch_validation_accepts_real_mutations_and_rejects_wrong_types_before_
 #[tokio::test]
 async fn unreadable_patch_body_retains_the_json_error_contract() {
     let fixture = Fixture::new(ApiConfig::default()).await;
-    let body = Body::from_stream(futures_util::stream::once(async {
-        Err::<axum::body::Bytes, _>(std::io::Error::other("request interrupted"))
-    }));
-    let response = fixture
-        .api
-        .router()
-        .oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri("/api/v1/agents/a")
-                .body(body)
-                .unwrap(),
+    for (method, path) in [("PATCH", "/api/v1/agents/a"), ("POST", "/api/v1/tokens")] {
+        let body = Body::from_stream(futures_util::stream::once(async {
+            Err::<axum::body::Bytes, _>(std::io::Error::other("request interrupted"))
+        }));
+        let response = fixture
+            .api
+            .router()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(body)
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 400, "{path}");
+        assert_eq!(response.headers()["content-type"], "application/json");
+        assert_eq!(
+            json_body(response).await,
+            json!({"error":"failed to read request body"})
+        );
+    }
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn token_list_reads_stored_metadata_newest_first_without_secrets() {
+    let mut fixture = Fixture::new(ApiConfig {
+        auth_token: "configured".into(),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        json_body(
+            fixture
+                .request("GET", "/api/v1/tokens", Some("Bearer configured"), "")
+                .await
         )
-        .await
+        .await,
+        json!({"tokens":[]})
+    );
+    let tx = fixture.writer.transaction().unwrap();
+    agent_status_store::write::create_ingest_token(&tx, "old", "laptop", "ast_old-secret", 1000)
         .unwrap();
-    assert_eq!(response.status(), 400);
-    assert_eq!(response.headers()["content-type"], "application/json");
+    agent_status_store::write::create_ingest_token(&tx, "new", "devbox", "ast_new-secret", 2000)
+        .unwrap();
+    agent_status_store::write::touch_ingest_token(&tx, "old", 1500).unwrap();
+    agent_status_store::write::revoke_ingest_token(&tx, "old", 1600).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(
+        fixture
+            .request("GET", "/api/v1/tokens", None, "")
+            .await
+            .status(),
+        401
+    );
+    let response = fixture
+        .request("GET", "/api/v1/tokens", Some("Bearer configured"), "")
+        .await;
+    assert_eq!(response.status(), 200);
+    let body = json_body(response).await;
+    assert_eq!(
+        body,
+        json!({"tokens":[
+            {"id":"new","label":"devbox","createdAt":2000,"lastUsedAt":null,"revokedAt":null},
+            {"id":"old","label":"laptop","createdAt":1000,"lastUsedAt":1500,"revokedAt":1600}
+        ]})
+    );
+    assert!(!body.to_string().contains("secret"));
+    fixture
+        .writer
+        .execute("ALTER TABLE ingest_tokens RENAME TO unavailable", [])
+        .unwrap();
+    let response = fixture
+        .request("GET", "/api/v1/tokens", Some("Bearer configured"), "")
+        .await;
+    assert_eq!(response.status(), 500);
     assert_eq!(
         json_body(response).await,
-        json!({"error":"failed to read request body"})
+        json!({"error":"failed to get tokens"})
     );
     fixture.close().await;
 }

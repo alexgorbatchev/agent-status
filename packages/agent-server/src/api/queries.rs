@@ -137,3 +137,22 @@ pub(super) async fn logs(
         false,
     )
 }
+
+#[derive(Serialize)]
+struct Tokens {
+    tokens: Vec<agent_common::types::IngestToken>,
+}
+pub(super) async fn tokens(ExtractState(state): ExtractState<Arc<State>>) -> Response {
+    result(
+        state
+            .store
+            .query(&state.shutdown, |tx| {
+                Ok(Tokens {
+                    tokens: read::ingest_tokens(tx)?,
+                })
+            })
+            .await,
+        "failed to get tokens",
+        false,
+    )
+}

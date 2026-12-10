@@ -1,6 +1,6 @@
 //! Mutations require a native transaction; the caller controls the complete commit boundary.
-use crate::{Error, Result, schema};
-use agent_common::types::{AgentState, EnvironmentInfo, TelemetryFrame};
+use crate::{Error, Result, read, schema};
+use agent_common::types::{AgentState, EnvironmentInfo, IngestToken, TelemetryFrame};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 pub fn upsert_environment(tx: &Transaction<'_>, environment: &EnvironmentInfo) -> Result<()> {
@@ -166,6 +166,45 @@ pub fn end_current_run(tx: &Transaction<'_>, id: &str, ended_at: i64) -> Result<
     Ok(())
 }
 
+/// Stores only the SHA-256 digest of `secret`; the plaintext never reaches the database.
+pub fn create_ingest_token(
+    tx: &Transaction<'_>,
+    id: &str,
+    label: &str,
+    secret: &str,
+    now: i64,
+) -> Result<IngestToken> {
+    tx.execute(
+        "INSERT INTO ingest_tokens(id,label,token_hash,created_at) VALUES(?,?,?,?)",
+        params![id, label, &crate::token_hash(secret)[..], now],
+    )?;
+    read::ingest_token(tx, id)
+}
+
+/// Idempotent: an already revoked token keeps its original revocation time.
+pub fn revoke_ingest_token(tx: &Transaction<'_>, id: &str, now: i64) -> Result<IngestToken> {
+    if tx.execute(
+        "UPDATE ingest_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE id=?",
+        params![now, id],
+    )? == 0
+    {
+        return Err(Error::TokenNotFound);
+    }
+    read::ingest_token(tx, id)
+}
+
+pub fn touch_ingest_token(tx: &Transaction<'_>, id: &str, now: i64) -> Result<()> {
+    if tx.execute(
+        "UPDATE ingest_tokens SET last_used_at=? WHERE id=?",
+        params![now, id],
+    )? == 0
+    {
+        return Err(Error::TokenNotFound);
+    }
+    Ok(())
+}
+
+/// Retention covers telemetry, agents, and runs only; ingest tokens are never pruned.
 pub fn prune(tx: &Transaction<'_>, events_before: i64, agents_before: i64) -> Result<()> {
     tx.execute(
         "DELETE FROM telemetry_events WHERE timestamp<?",

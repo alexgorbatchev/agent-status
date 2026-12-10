@@ -4,7 +4,7 @@ description: Use when operating agent-ingester to receive, classify, persist, an
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 12:27
-  last_modified: 2026-11-29 11:59
+  last_modified: 2026-12-10 06:21
   status: current
 ---
 
@@ -33,7 +33,7 @@ loading daemon configuration or opening files or network listeners.
 | Flag | Short | Type | Default | Behavior |
 | --- | --- | --- | --- | --- |
 | --addr | — | string | :4501 | AGENT_STATUS_INGESTER_ADDR overrides default; numeric port required. |
-| --token | — | string | development token | AGENT_STATUS_TOKEN overrides default; authenticate observers and internal controls. |
+| --token | — | string | development token | AGENT_STATUS_TOKEN overrides default; operator token for observers and internal controls. |
 | --db | — | string | empty | Runtime default: XDG_DATA_HOME/agent-status/agent-status.db, then ~/.local/share/agent-status/agent-status.db. |
 | --notify-sock | — | string | empty | Runtime default: XDG_RUNTIME_DIR/agent-status/notify.sock, then the system /tmp directory's agent-status/notify.sock. |
 | --no-summarize | — | bool | false | AGENT_STATUS_NO_SUMMARIZE=1 disables summaries; bare flag means true; --no-summarize=false explicitly enables them. |
@@ -53,6 +53,17 @@ duration falls back to 5s and logs an error; invalid explicit values fail offlin
 An empty explicit token disables internal HTTP authentication; WebSocket ingest
 still requires an Authorization header with the Bearer prefix.
 
+### Ingest tokens
+
+/ws/ingest accepts `Authorization: Bearer <value>` when the value equals the
+operator token (constant-time comparison) or is a non-revoked per-machine
+ingest token. Ingest tokens are `ast_` plus 43 characters of unpadded base64url
+encoding 32 random bytes from the operating system. Only their SHA-256 digests
+are stored. A successful ingest-token handshake records `lastUsedAt`. Anything
+else returns 401 `Unauthorized`; a storage failure during the lookup returns 503.
+Ingest tokens never authorize internal HTTP routes, and telemetry pruning never
+removes them.
+
 ### Persistence and notifications
 
 Observers connect to /ws/ingest using Bearer authentication and version 1.0
@@ -68,7 +79,7 @@ disconnected. Existing active sockets and unrelated paths are preserved.
 Reconciliation checks local processes at startup and every 30s. Hourly cleanup
 prunes telemetry older than 48h and agents older than 30d, with stale runs/usage.
 
-Internal HTTP routes use the configured bearer token. PATCH
+Internal HTTP routes use the configured operator token only. PATCH
 `/api/v1/internal/agents/{id}` accepts an `isHidden` boolean,
 `dismissCompletion=true`, or both.
 Successful mutations return the updated agent and publish its notification.
@@ -77,6 +88,23 @@ POST .../{id}/focus invokes Herdr. It returns ok, paneId, workspaceId, tabId on
 success; 404 for missing agent/pane, 409 for an exited agent, 503 for unavailable
 Herdr, and 500 for lookup/focus/database failures. /healthz returns ok plus newline
 without authentication, for all HTTP methods.
+
+Manage ingest tokens through the same internal authentication. Token JSON has
+`id` (16 hex characters), `label`, `createdAt`, `lastUsedAt`, and `revokedAt`
+(epoch milliseconds, null when unset).
+
+- GET `/api/v1/internal/tokens` returns 200 `{"tokens":[...]}`, newest first
+  with ties by ascending id.
+- POST `/api/v1/internal/tokens` with `{"label":"devbox"}` trims the label and
+  returns 201 `{"token":{...},"secret":"ast_..."}`. The secret is returned only
+  here. A label outside 1-64 characters returns 400
+  `{"error":"label must be 1-64 characters"}`; a malformed body or missing
+  string label returns 400 `{"error":"invalid request body"}`.
+- DELETE `/api/v1/internal/tokens/{id}` returns 200 with the token and
+  `revokedAt`; repeating it keeps the original time. An unknown id returns 404
+  `{"error":"token not found"}`. Revocation closes every open /ws/ingest
+  connection authenticated with that token.
+- Database failures return 500 with a JSON `error`.
 
 ### Providers and logging
 

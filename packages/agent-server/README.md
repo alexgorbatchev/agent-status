@@ -4,7 +4,7 @@
 
 - **Query activity:** List environments, projects, agents, usage, and event history.
 - **Stream changes:** Deliver snapshots and updates through SSE and WebSocket connections, with per-agent live tails.
-- **Forward actions:** Change visibility, acknowledge or dismiss completion, and request terminal focus.
+- **Forward actions:** Change visibility, acknowledge or dismiss completion, request terminal focus, and create or revoke per-machine ingest tokens.
 - **Control access:** Apply bearer authentication and configured browser origins.
 
 # How It Works
@@ -20,7 +20,7 @@
 - Notifications arrive from `${XDG_RUNTIME_DIR:-/tmp}/agent-status/notify.sock`. The server reconnects every second and refreshes its snapshot after reconnecting. Malformed frames are logged without their raw telemetry contents.
 - Each stream buffers 64 updates. A slow global client is disconnected when a state update cannot fit; log and live-tail updates may be dropped. Reconnect for a fresh snapshot. Snapshots and updates have no common sequence watermark, so updates can repeat during reconciliation.
 - REST requests have a 15-second deadline and ingester forwarding has a five-second deadline. Streams remain open beyond the REST deadline. Mutation requests get one attempt, without redirect replay; unreadable upstream responses return 502. Request bodies retain the source service's unrestricted size policy.
-- An empty token disables authentication. When configured, the token authenticates incoming requests and forwarded actions. Authorization headers take precedence over query tokens. Browser credentials require an allowed origin.
+- An empty token disables authentication. When configured, the token authenticates incoming requests and forwarded actions. A nonempty ingester token replaces both as the credential on every forwarded action, so client credentials never reach the ingester. Authorization headers take precedence over query tokens. Browser credentials require an allowed origin.
 - Daemon stdout is empty; diagnostics go to stderr and a rotating `server.log` under `${XDG_STATE_HOME:-~/.local/state}/agent-status/logs`. `XDG_DATA_HOME` supplies the intermediate fallback when set. Defaults are 10 MiB, five compressed archives, and 14 days. `AGENT_STATUS_LOG_TO_DISK=false` disables files.
 - `AGENT=1`, `true`, or `yes` selects compact help and logs. Displayed home paths use `~`. Metadata output and orderly shutdown exit 0; argument, startup, runtime, and output failures exit 1. Shutdown has a five-second deadline; incomplete HTTP headers have a ten-second deadline.
 
@@ -31,7 +31,7 @@ The local optimized executable is `bin/agent-server`. This Rust workspace packag
 # Setup
 
 - Run an Agent Status ingester to provide the existing database, notification socket, and mutation endpoint.
-- Set `AGENT_STATUS_TOKEN` to enable authentication and match the ingester's token.
+- Set `AGENT_STATUS_TOKEN` to enable authentication and match the ingester's token, or set `AGENT_STATUS_INGESTER_TOKEN` to the ingester's token when client authentication is handled elsewhere.
 - Configure `--cors-origin` for your dashboard's browser origin.
 
 # Quick Start
@@ -56,6 +56,7 @@ Sample output from `agent-server --version`:
 | `--db <path>` | — | XDG data path above | Existing read-only database. |
 | `--socket <path>` | — | XDG runtime path above | Ingester notification socket. |
 | `--ingester-url <url>` | — | `http://127.0.0.1:4501` | `AGENT_STATUS_INGESTER_URL` overrides the default. |
+| `--ingester-token <token>` | — | empty | `AGENT_STATUS_INGESTER_TOKEN` overrides the default; when nonempty, the Bearer credential on every forwarded action. |
 | `--cors-origin <origins>` | — | `http://localhost:3000` | Repeatable CSV; first occurrence replaces the default, later occurrences append. |
 | `--token <token>` | — | empty | `AGENT_STATUS_TOKEN` overrides the default; an explicit empty flag disables authentication. |
 | `--log-level <level>` | — | `info` | debug, info, warn, warning, error; case insensitive. |

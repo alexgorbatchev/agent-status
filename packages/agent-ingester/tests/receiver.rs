@@ -13,8 +13,11 @@ use tokio::{
 };
 use tokio_tungstenite::{
     connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
+    tungstenite::{self, Message, client::IntoClientRequest},
 };
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -61,17 +64,17 @@ impl Fixture {
             task,
         }
     }
-    async fn socket(
-        &self,
-    ) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>
-    {
+    async fn socket(&self) -> Socket {
+        self.socket_with("fixture-token").await.unwrap()
+    }
+    async fn socket_with(&self, bearer: &str) -> Result<Socket, tungstenite::Error> {
         let mut request = format!("{}/ws/ingest", self.url.replace("http:", "ws:"))
             .into_client_request()
             .unwrap();
         request
             .headers_mut()
-            .insert("Authorization", "Bearer fixture-token".parse().unwrap());
-        connect_async(request).await.unwrap().0
+            .insert("Authorization", format!("Bearer {bearer}").parse().unwrap());
+        Ok(connect_async(request).await?.0)
     }
     async fn shutdown(self) {
         self.receiver.shutdown().await;
@@ -527,4 +530,204 @@ async fn focus_resolves_real_herdr_rpc_and_distinguishes_service_and_storage_fai
     );
     fixture.shutdown().await;
     server.abort();
+}
+
+fn unauthorized(result: Result<Socket, tungstenite::Error>) -> bool {
+    matches!(result, Err(tungstenite::Error::Http(response)) if response.status() == 401)
+}
+
+async fn acknowledged(socket: &mut Socket, seq: i64) {
+    socket
+        .send(Message::Text(
+            json!({"type":"frames","envId":"env","frames":[frame(seq,"turn_start")]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(message(socket).await, json!({"type":"ack","upTo":seq}));
+}
+
+#[tokio::test]
+async fn token_routes_require_the_operator_token_and_validate_requests() {
+    let fixture = Fixture::new(Config::default()).await;
+    let http = reqwest::Client::new();
+    let base = format!("{}/api/v1/internal/tokens", fixture.url);
+    let create = |body: String| {
+        http.post(&base)
+            .bearer_auth("fixture-token")
+            .body(body)
+            .send()
+    };
+    assert_eq!(http.get(&base).send().await.unwrap().status(), 401);
+    let created = create(json!({"label":"  devbox  "}).to_string())
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let created: Value = created.json().await.unwrap();
+    let secret = created["secret"].as_str().unwrap().to_owned();
+    let id = created["token"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(secret.len(), 47);
+    assert!(secret.starts_with("ast_"));
+    assert!(
+        secret[4..]
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    );
+    assert_eq!(id.len(), 16);
+    assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(created["token"]["label"], "devbox");
+    assert_eq!(created["token"]["lastUsedAt"], Value::Null);
+    assert_eq!(created["token"]["revokedAt"], Value::Null);
+    assert!(created["token"]["createdAt"].as_i64().unwrap() > 0);
+    let long = "é".repeat(64);
+    let accepted: Value = create(json!({ "label": long }).to_string())
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(accepted["token"]["label"], long);
+    assert_ne!(accepted["secret"], created["secret"]);
+    for (body, error) in [
+        ("{".to_owned(), "invalid request body"),
+        ("{}".to_owned(), "invalid request body"),
+        (json!({"label":7}).to_string(), "invalid request body"),
+        (
+            json!({"label":"   "}).to_string(),
+            "label must be 1-64 characters",
+        ),
+        (
+            json!({ "label": "x".repeat(65) }).to_string(),
+            "label must be 1-64 characters",
+        ),
+    ] {
+        let response = create(body).await.unwrap();
+        assert_eq!(response.status(), 400);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({ "error": error })
+        );
+    }
+
+    // Stored tokens never authorize internal routes.
+    for request in [
+        http.get(&base),
+        http.post(&base).body(json!({"label":"x"}).to_string()),
+        http.delete(format!("{base}/{id}")),
+        http.patch(format!("{}/api/v1/internal/agents/agent", fixture.url))
+            .body(json!({"isHidden":true}).to_string()),
+    ] {
+        assert_eq!(
+            request.bearer_auth(&secret).send().await.unwrap().status(),
+            401
+        );
+    }
+
+    let listed: Value = http
+        .get(&base)
+        .bearer_auth("fixture-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tokens = listed["tokens"].as_array().unwrap();
+    assert_eq!(tokens.len(), 2);
+    assert!(tokens.iter().all(|token| token.get("secret").is_none()));
+    assert!(!listed.to_string().contains(&secret));
+
+    let missing = http
+        .delete(format!("{base}/missing"))
+        .bearer_auth("fixture-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+    assert_eq!(
+        missing.json::<Value>().await.unwrap(),
+        json!({"error":"token not found"})
+    );
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn stored_tokens_authenticate_ingest_until_revocation_closes_their_connections() {
+    let fixture = Fixture::new(Config::default()).await;
+    let http = reqwest::Client::new();
+    let base = format!("{}/api/v1/internal/tokens", fixture.url);
+    let created: Value = http
+        .post(&base)
+        .bearer_auth("fixture-token")
+        .body(json!({"label":"devbox"}).to_string())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let secret = created["secret"].as_str().unwrap().to_owned();
+    let id = created["token"]["id"].as_str().unwrap().to_owned();
+
+    for bearer in [
+        "ast_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "ast_short",
+        "",
+    ] {
+        assert!(unauthorized(fixture.socket_with(bearer).await));
+    }
+    let before = agent_ingester::receiver::wall_time();
+    let mut stored = fixture.socket_with(&secret).await.unwrap();
+    let mut operator = fixture.socket().await;
+    acknowledged(&mut stored, 1).await;
+    acknowledged(&mut operator, 2).await;
+    let token = fixture
+        .owner
+        .call(|ingestion| {
+            Ok(agent_status_store::read::ingest_tokens(
+                ingestion.connection(),
+            )?)
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    assert!(token.last_used_at.unwrap() >= before);
+
+    let revoked = http
+        .delete(format!("{base}/{id}"))
+        .bearer_auth("fixture-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revoked.status(), 200);
+    let revoked: Value = revoked.json().await.unwrap();
+    let revoked_at = revoked["revokedAt"].as_i64().unwrap();
+    assert_eq!(revoked["id"], id.as_str());
+    // The revoked connection ends; the operator connection keeps ingesting.
+    let closed = tokio::time::timeout(Duration::from_secs(3), stored.next())
+        .await
+        .unwrap();
+    assert!(!matches!(closed, Some(Ok(Message::Text(_)))));
+    acknowledged(&mut operator, 3).await;
+    assert!(unauthorized(fixture.socket_with(&secret).await));
+
+    let again: Value = http
+        .delete(format!("{base}/{id}"))
+        .bearer_auth("fixture-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(again["revokedAt"].as_i64(), Some(revoked_at));
+    drop(operator);
+    // A token lookup that cannot reach storage is unavailable, not unauthorized.
+    fixture.owner.shutdown().await.unwrap();
+    assert!(matches!(
+        fixture.socket_with(&secret).await,
+        Err(tungstenite::Error::Http(response)) if response.status() == 503
+    ));
+    fixture.shutdown().await;
 }

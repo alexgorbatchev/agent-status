@@ -297,6 +297,34 @@ impl Ingestion {
         }
         result
     }
+    /// Resolves an active stored ingest token and records its use in one transaction.
+    pub fn authenticate_token(&mut self, secret: &str, now: i64) -> Result<Option<IngestToken>> {
+        let tx = self.db.transaction()?;
+        let Some(token) = read::active_ingest_token(&tx, secret)? else {
+            return Ok(None);
+        };
+        write::touch_ingest_token(&tx, &token.id, now)?;
+        tx.commit()?;
+        Ok(Some(token))
+    }
+    pub fn create_token(
+        &mut self,
+        id: &str,
+        label: &str,
+        secret: &str,
+        now: i64,
+    ) -> Result<IngestToken> {
+        let tx = self.db.transaction()?;
+        let token = write::create_ingest_token(&tx, id, label, secret, now)?;
+        tx.commit()?;
+        Ok(token)
+    }
+    pub fn revoke_token(&mut self, id: &str, now: i64) -> Result<IngestToken> {
+        let tx = self.db.transaction()?;
+        let token = write::revoke_ingest_token(&tx, id, now)?;
+        tx.commit()?;
+        Ok(token)
+    }
     pub fn prune(&mut self, now: i64) -> Result<()> {
         let tx = self.db.transaction()?;
         write::prune(

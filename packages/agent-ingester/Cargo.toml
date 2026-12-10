@@ -18,6 +18,8 @@ genai = "0.6.5"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "system-proxy"] }
 url = "2"
 rand = "0.10"
+getrandom = "0.4"
+base64 = "0.22"
 rusqlite = { version = "0.39", features = ["bundled"] }
 tracing = "0.1"
 path-clean = "1"

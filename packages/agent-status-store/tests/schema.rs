@@ -35,6 +35,63 @@ fn migration_preserves_historical_rows_and_foreign_keys() {
     assert!(db.execute("INSERT INTO telemetry_events(agent_id,event_type,timestamp,data_json) VALUES('missing','event',1,'{}')", []).is_err());
 }
 
+fn table_exists(db: &Connection, name: &str) -> bool {
+    db.query_row(
+        "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name=?",
+        [name],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap()
+        == 1
+}
+
+#[test]
+fn version_twelve_adds_ingest_tokens_to_fresh_and_version_eleven_databases() {
+    let mut fresh = Connection::open_in_memory().unwrap();
+    migrate(&mut fresh).unwrap();
+    assert!(table_exists(&fresh, "ingest_tokens"));
+    assert_eq!(
+        fresh
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        12
+    );
+
+    // A version-eleven database is the current schema without the token table.
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    db.execute_batch("DROP TABLE ingest_tokens; PRAGMA user_version=11;
+        INSERT INTO environments VALUES('env','Local','host','linux','user',0,1000);
+        INSERT INTO agents(id,session_id,environment_id,harness,project_id,project_name,canonical_root,branch,cwd,first_started_at,updated_at,activity)
+        VALUES('agent','session','env','agy','project','project','/repo','main','/repo',1000,1000,'IDLE');").unwrap();
+    migrate(&mut db).unwrap();
+    assert!(table_exists(&db, "ingest_tokens"));
+    assert_eq!(
+        db.query_row("SELECT harness FROM agents", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "agy"
+    );
+    db.execute(
+        "INSERT INTO ingest_tokens(id,label,token_hash,created_at) VALUES('a','one',x'00',1)",
+        [],
+    )
+    .unwrap();
+    assert!(
+        db.execute(
+            "INSERT INTO ingest_tokens(id,label,token_hash,created_at) VALUES('b','two',x'00',2)",
+            []
+        )
+        .is_err()
+    );
+    assert!(
+        db.execute(
+            "INSERT INTO ingest_tokens(id,label,token_hash) VALUES('c','three',x'01')",
+            []
+        )
+        .is_err()
+    );
+}
+
 #[test]
 fn failed_migration_rolls_back_data_and_version() {
     let mut db = Connection::open_in_memory().unwrap();
@@ -213,9 +270,9 @@ fn invalid_historical_usage_rolls_back_and_newer_schema_is_rejected() {
         9
     );
     assert!(db.prepare("SELECT * FROM usage_observations").is_err());
-    db.pragma_update(None, "user_version", 12).unwrap();
+    db.pragma_update(None, "user_version", 13).unwrap();
     assert!(matches!(
         migrate(&mut db),
-        Err(agent_status_store::Error::SchemaVersion(12))
+        Err(agent_status_store::Error::SchemaVersion(13))
     ));
 }

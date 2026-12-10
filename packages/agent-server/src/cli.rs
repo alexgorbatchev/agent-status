@@ -80,6 +80,10 @@ pub fn command(mode: Mode) -> Command {
             "ingester-url",
             "Mutation service URL; defaults to AGENT_STATUS_INGESTER_URL or http://127.0.0.1:4501",
         ),
+        (
+            "ingester-token",
+            "Bearer token sent on every forwarded mutation; defaults to AGENT_STATUS_INGESTER_TOKEN",
+        ),
     ] {
         let mut argument = Arg::new(name).long(name).help(description);
         if name == "addr" {
@@ -268,6 +272,7 @@ pub fn parse_with_env(
                 "AGENT_STATUS_INGESTER_URL",
                 "http://127.0.0.1:4501",
             )?,
+            ingester_token: string("ingester-token", "AGENT_STATUS_INGESTER_TOKEN", "")?,
             auth_token: string("token", "AGENT_STATUS_TOKEN", "")?,
             cors_origins,
             ..Default::default()

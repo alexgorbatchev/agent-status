@@ -400,3 +400,165 @@ async fn service_cancellation_closes_mutation_transport_while_headers_or_body_ar
         store.shutdown().await;
     }
 }
+
+async fn upstream(status: u16, body: &'static str) -> (String, tokio::task::JoinHandle<Vec<u8>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let request = request_bytes(&mut stream).await;
+        let response = format!(
+            "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+        request
+    });
+    (url, server)
+}
+
+#[tokio::test]
+async fn token_mutations_forward_unchanged_with_the_dedicated_ingester_credential() {
+    let created = "{\"token\":{\"id\":\"abc\"},\"secret\":\"ast_x\"}";
+    let missing = "{\"error\":\"token not found\"}";
+    for (method, path, server_token, incoming, body, status, response_body, upstream_line) in [
+        (
+            "POST",
+            "/api/v1/tokens",
+            "configured",
+            "Bearer configured",
+            "{\"label\":\" devbox \"}",
+            201,
+            created,
+            "POST /api/v1/internal/tokens HTTP/1.1\r\n",
+        ),
+        (
+            "DELETE",
+            "/api/v1/tokens/a%2Fb",
+            "",
+            "Bearer incoming",
+            "",
+            404,
+            missing,
+            "DELETE /api/v1/internal/tokens/a%2Fb HTTP/1.1\r\n",
+        ),
+        (
+            "PATCH",
+            "/api/v1/agents/a",
+            "",
+            "Bearer incoming",
+            "{\"isHidden\":true}",
+            200,
+            "{\"id\":\"a\"}",
+            "PATCH /api/v1/internal/agents/a HTTP/1.1\r\n",
+        ),
+    ] {
+        let (url, server) = upstream(status, response_body).await;
+        let (_directory, store, api) = api(ApiConfig {
+            ingester_url: url,
+            ingester_token: "ingester-secret".into(),
+            auth_token: server_token.into(),
+            ..Default::default()
+        })
+        .await;
+        let response = api
+            .router()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("authorization", incoming)
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), status, "{path}");
+        assert_eq!(
+            response.into_body().collect().await.unwrap().to_bytes(),
+            response_body
+        );
+        let request = String::from_utf8(
+            tokio::time::timeout(Duration::from_secs(3), server)
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(request.starts_with(upstream_line), "{request}");
+        assert!(request.ends_with(body));
+        let request = request.to_ascii_lowercase();
+        assert_eq!(request.matches("authorization:").count(), 1, "{request}");
+        assert!(request.contains("authorization: bearer ingester-secret\r\n"));
+        api.shutdown().await;
+        store.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn token_mutations_without_an_ingester_credential_keep_server_token_then_pass_through() {
+    for (server_token, incoming, forwarded) in [
+        (
+            "configured",
+            "Bearer configured",
+            "authorization: bearer configured\r\n",
+        ),
+        ("", "Bearer incoming", "authorization: bearer incoming\r\n"),
+    ] {
+        let (url, server) = upstream(200, "{}").await;
+        let (_directory, store, api) = api(ApiConfig {
+            ingester_url: url,
+            auth_token: server_token.into(),
+            ..Default::default()
+        })
+        .await;
+        let response = api
+            .router()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/v1/tokens/abc")
+                    .header("authorization", incoming)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let request = String::from_utf8(server.await.unwrap())
+            .unwrap()
+            .to_ascii_lowercase();
+        assert!(request.contains(forwarded), "{request}");
+        api.shutdown().await;
+        store.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn unreachable_ingester_is_a_gateway_failure_for_token_mutations() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let (_directory, store, api) = api(ApiConfig {
+        ingester_url: url,
+        ..Default::default()
+    })
+    .await;
+    let response = api
+        .router()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/tokens")
+                .body(Body::from("{\"label\":\"devbox\"}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 502);
+    let value: serde_json::Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(value["error"], "failed to reach ingester");
+    api.shutdown().await;
+    store.shutdown().await;
+}

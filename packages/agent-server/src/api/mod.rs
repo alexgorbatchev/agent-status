@@ -10,7 +10,7 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderValue, Method, StatusCode, header},
     middleware,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use std::{sync::Arc, time::Duration};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -22,6 +22,9 @@ use tower_http::{
 #[derive(Clone)]
 pub struct ApiConfig {
     pub ingester_url: String,
+    /// Bearer credential for every forwarded mutation; when empty, `auth_token` or the
+    /// incoming Authorization header is forwarded instead.
+    pub ingester_token: String,
     pub auth_token: String,
     pub cors_origins: Vec<String>,
     pub rest_timeout: Duration,
@@ -33,6 +36,7 @@ impl Default for ApiConfig {
     fn default() -> Self {
         Self {
             ingester_url: "http://127.0.0.1:4501".into(),
+            ingester_token: String::new(),
             auth_token: String::new(),
             cors_origins: vec!["http://localhost:3000".into()],
             rest_timeout: Duration::from_secs(15),
@@ -94,6 +98,11 @@ impl Api {
             .route("/api/v1/agents/{id}/usage", get(queries::usage))
             .route("/api/v1/agents/{id}/logs", get(queries::logs))
             .route("/api/v1/agents/{id}/focus", post(proxy::focus))
+            .route(
+                "/api/v1/tokens",
+                get(queries::tokens).post(proxy::create_token),
+            )
+            .route("/api/v1/tokens/{id}", delete(proxy::revoke_token))
             // Preserve the source mutation contract, which reads the entire JSON body.
             .layer(DefaultBodyLimit::disable())
             .layer(TimeoutLayer::with_status_code(

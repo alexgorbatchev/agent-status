@@ -6,10 +6,11 @@
 - **Activity tracking:** Classifies root and subagent work, attention, rate limits, idle periods, completion, and process exits.
 - **Optional summaries:** Produces short activity descriptions through OpenAI-compatible, Gemini, or Anthropic endpoints, with deterministic fallback.
 - **Local control:** Publishes Unix-socket notifications and handles internal visibility, completion, and Herdr focus requests.
+- **Per-machine ingest tokens:** Issues, lists, and revokes observer credentials so one leaked token can be revoked without rotating the others.
 
 # How It Works
 
-- Start the daemon with a bearer token matching the observer and server.
+- Start the daemon with an operator bearer token shared with the server. Observers use either that token or their own ingest token.
 - Observers connect to `/ws/ingest` and send environment metadata and numbered telemetry frames.
 - The daemon stores each accepted batch and acknowledges its highest durable sequence. Repeated acknowledged frames are skipped.
 - Local subscribers receive environment, agent, and event notifications. The server reads the same database and forwards control requests.
@@ -18,6 +19,7 @@
 
 - The default listener is `:4501`, accepting IPv4 and IPv6 when the host supports both. Configure a specific host to limit listening interfaces.
 - The database is `$XDG_DATA_HOME/agent-status/agent-status.db`, falling back to `~/.local/share/agent-status/agent-status.db`. The notification socket is `$XDG_RUNTIME_DIR/agent-status/notify.sock`, falling back to `/tmp/agent-status/notify.sock`; its permissions are 0600.
+- Ingest tokens are `ast_` plus 43 base64url characters from 32 operating-system random bytes. The database stores only SHA-256 digests; the secret is returned once at creation. They authenticate `/ws/ingest` only, record their last use, and never authorize internal routes. Revoking one closes the connections it authenticated.
 - Reconciliation checks local processes at startup and every 30 seconds. Hourly maintenance removes telemetry older than 48 hours and agents older than 30 days, with associated stale usage and runs.
 - Optional summaries send bounded, recursively scrubbed event context to configured providers. Provider billing applies. Each provider has a ten-second deadline; failures preserve deterministic summaries. Up to ten pending contexts per agent are retained, favoring newer work.
 - Slow notification consumers are disconnected. An existing active socket or unrelated file at the configured path causes startup failure; it is preserved.
@@ -30,7 +32,7 @@ This Rust project is unpublished. The local release artifact is `bin/agent-inges
 
 # Setup
 
-- Configure `AGENT_STATUS_TOKEN` and the observer's `AGENT_STATUS_TOKEN` with the same value. The source default is a fixed development token; configure your own token before exposing the listener.
+- Configure `AGENT_STATUS_TOKEN` as the operator token. Give each observer either that value or its own ingest token created through the server's token routes. The source default is a fixed development token; configure your own token before exposing the listener.
 - Set `AGENT_STATUS_NO_SUMMARIZE=1` for local deterministic summaries. Otherwise configure provider credentials described in [the operational skill](../../skills/agent-ingester/SKILL.md); provider requests may incur charges.
 - The Herdr multiplexer daemon is optional and needed only for focus requests. Set `HERDR_SOCKET_PATH` when its socket differs from `$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`.
 
@@ -56,7 +58,7 @@ Explicit flags override environment defaults.
 | Flag | Short | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--addr <address>` | — | `AGENT_STATUS_INGESTER_ADDR` or `:4501` | HTTP/WebSocket listen address with numeric port. |
-| `--token <token>` | — | `AGENT_STATUS_TOKEN` or development token | Authentication for ingest and internal controls. |
+| `--token <token>` | — | `AGENT_STATUS_TOKEN` or development token | Operator authentication for ingest and internal controls. |
 | `--db <path>` | — | XDG data database | Shared SQLite database. |
 | `--notify-sock <path>` | — | XDG runtime notification socket | Local subscriber socket. |
 | `--no-summarize[=true|false]` | — | `AGENT_STATUS_NO_SUMMARIZE=1` or false | Disable provider summaries; explicit false enables them. |

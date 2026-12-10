@@ -483,6 +483,100 @@ fn events_paginate_filter_metadata_and_preserve_usage_after_log_pruning() {
     ));
 }
 
+const SHA256_AST_FIRST: &str = "a0655a8ec1c48aacef888f40a5f282d211cc5b75a32978f2c46bbd493bd68740";
+
+#[test]
+fn ingest_tokens_store_digests_order_revoke_idempotently_and_survive_pruning() {
+    let dir = tempfile::tempdir_in(".tmp").unwrap();
+    let path = dir.path().join("tokens.sqlite");
+    let mut db = open_writer(&path).unwrap();
+    let tx = db.transaction().unwrap();
+    let first = write::create_ingest_token(&tx, "b", "devbox", "ast_first", 1000).unwrap();
+    write::create_ingest_token(&tx, "a", "laptop", "ast_second", 1000).unwrap();
+    write::create_ingest_token(&tx, "c", "server", "ast_third", 2000).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(
+        first,
+        IngestToken {
+            id: "b".into(),
+            label: "devbox".into(),
+            created_at: 1000,
+            last_used_at: None,
+            revoked_at: None,
+        }
+    );
+    let stored: Vec<u8> = db
+        .query_row(
+            "SELECT token_hash FROM ingest_tokens WHERE id='b'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    // SHA-256("ast_first"), computed independently of the implementation.
+    assert_eq!(
+        stored
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        SHA256_AST_FIRST
+    );
+    let duplicate = db.transaction().unwrap();
+    assert!(write::create_ingest_token(&duplicate, "d", "copy", "ast_first", 3000).is_err());
+    drop(duplicate);
+
+    let reader = open_reader(&path).unwrap();
+    let ids: Vec<String> = read::ingest_tokens(&reader)
+        .unwrap()
+        .into_iter()
+        .map(|token| token.id)
+        .collect();
+    assert_eq!(ids, ["c", "a", "b"]);
+    assert_eq!(
+        read::active_ingest_token(&reader, "ast_second")
+            .unwrap()
+            .unwrap()
+            .id,
+        "a"
+    );
+    assert_eq!(
+        read::active_ingest_token(&reader, "ast_unknown").unwrap(),
+        None
+    );
+
+    let tx = db.transaction().unwrap();
+    write::touch_ingest_token(&tx, "a", 2500).unwrap();
+    let revoked = write::revoke_ingest_token(&tx, "a", 3000).unwrap();
+    assert_eq!(revoked.revoked_at, Some(3000));
+    assert_eq!(revoked.last_used_at, Some(2500));
+    assert_eq!(
+        write::revoke_ingest_token(&tx, "a", 4000)
+            .unwrap()
+            .revoked_at,
+        Some(3000)
+    );
+    for result in [
+        write::revoke_ingest_token(&tx, "missing", 4000).map(|_| ()),
+        write::touch_ingest_token(&tx, "missing", 4000),
+    ] {
+        assert!(matches!(
+            result,
+            Err(agent_status_store::Error::TokenNotFound)
+        ));
+    }
+    write::prune(&tx, i64::MAX, i64::MAX).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(
+        read::active_ingest_token(&reader, "ast_second").unwrap(),
+        None
+    );
+    assert_eq!(read::ingest_tokens(&reader).unwrap().len(), 3);
+    assert!(matches!(
+        read::ingest_token(&reader, "missing"),
+        Err(agent_status_store::Error::TokenNotFound)
+    ));
+    assert!(reader.execute("DELETE FROM ingest_tokens", []).is_err());
+}
+
 #[test]
 fn literal_paths_missing_readers_and_filesystem_failures_are_native_errors() {
     let dir = tempfile::tempdir_in(".tmp").unwrap();

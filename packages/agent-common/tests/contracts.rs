@@ -184,3 +184,20 @@ fn telemetry_and_server_events_preserve_nested_data_and_optional_fields() {
     let empty: AgentActivity = serde_json::from_value(json!({"activeSubagents":null})).unwrap();
     assert!(empty.active_subagents.is_empty());
 }
+
+#[test]
+fn ingest_tokens_use_camel_case_and_explicit_nulls() {
+    let token = IngestToken {
+        id: "3f9c0a1b2c3d4e5f".into(),
+        label: "devbox".into(),
+        created_at: 1_765_400_000_000,
+        last_used_at: None,
+        revoked_at: Some(1_765_400_000_500),
+    };
+    let wire = serde_json::to_value(&token).unwrap();
+    assert_eq!(
+        wire,
+        json!({"id":"3f9c0a1b2c3d4e5f","label":"devbox","createdAt":1_765_400_000_000_i64,"lastUsedAt":null,"revokedAt":1_765_400_000_500_i64})
+    );
+    assert_eq!(serde_json::from_value::<IngestToken>(wire).unwrap(), token);
+}

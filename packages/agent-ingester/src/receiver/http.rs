@@ -67,7 +67,7 @@ fn store_error(error: owner::Error) -> Response {
 fn invalid_body() -> Response {
     (StatusCode::BAD_REQUEST, "invalid request body\n").into_response()
 }
-fn json_error(status: StatusCode, message: &str) -> Response {
+pub(super) fn json_error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"error":message}))).into_response()
 }
 pub(super) async fn focus(State(receiver): State<Receiver>, Path(id): Path<String>) -> Response {

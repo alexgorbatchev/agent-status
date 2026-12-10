@@ -2,8 +2,8 @@
 
 # What It Does
 
-- **Durable state**: Stores environments, runs, agents, telemetry, observer cursors, and explicit skill, command, and MCP usage.
-- **Historical upgrades**: Migrates schema versions 1–11 and backfills usage from retained telemetry.
+- **Durable state**: Stores environments, runs, agents, telemetry, observer cursors, explicit skill, command, and MCP usage, and per-machine ingest token digests.
+- **Historical upgrades**: Migrates schema versions 1–12 and backfills usage from retained telemetry.
 - **Incremental reclamation**: An existing database is rebuilt once to enable incremental auto-vacuum. The rebuild can require up to twice the database size in free disk space and truncates the WAL afterward.
 - **Dashboard queries**: Reads filtered agents, projects, attention counts, paginated events, subagents, and usage summaries.
 - **Read-only access**: Opens dashboard databases without creating or upgrading them.
@@ -20,7 +20,7 @@
 1. Writer calls create missing parent directories and upgrade the database before returning. File databases use a write-ahead log, normal synchronization, foreign keys, and a five-second lock timeout.
 2. Calls block the calling thread. Callers own connections and transactions and arrange their own asynchronous scheduling and synchronization.
 3. Each schema version commits atomically. Unsupported versions, foreign-key violations, invalid stored JSON, and database failures return typed errors. A run counts as running only while it exists and has no recorded end time.
-4. Pruning telemetry leaves durable usage intact. Deleting an agent cascades to its usage. Nothing reads environment configuration or sends network traffic.
+4. Pruning telemetry leaves durable usage and ingest tokens intact. Deleting an agent cascades to its usage. Nothing reads environment configuration or sends network traffic.
 
 # Installation
 
@@ -52,7 +52,6 @@ fn main() -> agent_status_store::Result<()> {
 | `open_writer(path)` | Writable connection with migrations applied |
 | `open_reader(path)` | Existing database opened read-only |
 | `schema::migrate(&mut connection)` | Historical upgrades on an owned connection |
-- **Incremental reclamation**: An existing database is rebuilt once to enable incremental auto-vacuum. The rebuild can require up to twice the database size in free disk space and truncates the WAL afterward.
 | `write::{save_agent, record_event, save_cursor}` | State, telemetry/usage, and cursor writes inside a caller transaction |
 | `write::{upsert_environment, heartbeat, dropped_frames}` | Environment identity and delivery health updates |
 | `write::{set_visibility, dismiss_completion, end_current_run}` | Explicit state mutations |
@@ -60,8 +59,11 @@ fn main() -> agent_status_store::Result<()> {
 | `read::{agent, agents, projects, environments}` | Typed dashboard state and filtering |
 | `read::{status, last_sequence}` | Snapshot fleet totals and persisted delivery progress |
 | `read::{events, distinct_subagents, usage}` | Paginated history and durable usage summaries |
+| `write::{create_ingest_token, revoke_ingest_token, touch_ingest_token}` | Ingest token creation (digest only), idempotent revocation, and last-use updates |
+| `read::{ingest_tokens, ingest_token, active_ingest_token}` | Token metadata, newest first, and active-secret lookup |
+| `token_hash(secret)` | SHA-256 digest stored for an ingest token |
 
-Event pagination is descending by event ID, uses an exclusive `before` cursor, defaults to 100 rows, and caps requests at 1,000 rows. Returned frames carry event IDs in `seq` and current agent metadata. Empty subagent filters select all events. Missing agents return `Error::NotFound`; event queries with no matching rows return an empty vector.
+Event pagination is descending by event ID, uses an exclusive `before` cursor, defaults to 100 rows, and caps requests at 1,000 rows. Returned frames carry event IDs in `seq` and current agent metadata. Empty subagent filters select all events. Missing agents return `Error::NotFound` and missing ingest tokens `Error::TokenNotFound`; event queries with no matching rows return an empty vector. Revoking an already revoked token keeps its original `revoked_at`.
 
 # License
 

@@ -1,5 +1,6 @@
 //! Authenticated telemetry and internal mutation endpoints.
 mod http;
+mod tokens;
 mod websocket;
 use crate::{
     dispatch::Dispatcher, herdr, ingestion::Batch, notify::Publisher, owner::Owner,
@@ -10,7 +11,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     middleware,
-    routing::{any, patch, post},
+    routing::{any, delete, get, patch, post},
 };
 use std::sync::Arc;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -23,6 +24,7 @@ struct Inner {
     herdr: Arc<herdr::Client>,
     cancel: CancellationToken,
     connections: TaskTracker,
+    sessions: Arc<tokens::Sessions>,
 }
 #[derive(Clone)]
 pub struct Receiver(Arc<Inner>);
@@ -43,12 +45,18 @@ impl Receiver {
             herdr,
             cancel: CancellationToken::new(),
             connections: TaskTracker::new(),
+            sessions: Arc::default(),
         }))
     }
     pub fn router(&self) -> Router {
         let internal = Router::new()
             .route("/api/v1/internal/agents/{id}", patch(http::change))
             .route("/api/v1/internal/agents/{id}/focus", post(http::focus))
+            .route(
+                "/api/v1/internal/tokens",
+                get(tokens::list).post(tokens::create),
+            )
+            .route("/api/v1/internal/tokens/{id}", delete(tokens::revoke))
             .route_layer(middleware::from_fn_with_state(
                 self.clone(),
                 http::authorize,
@@ -103,11 +111,15 @@ pub fn wall_time() -> i64 {
     crate::notify::now()
 }
 
-fn authorized(headers: &axum::http::HeaderMap, expected: &str) -> bool {
-    use subtle::ConstantTimeEq;
+fn bearer(headers: &axum::http::HeaderMap) -> Option<&str> {
     headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
+}
+/// Operator-token check only; stored ingest tokens never satisfy it.
+fn authorized(headers: &axum::http::HeaderMap, expected: &str) -> bool {
+    use subtle::ConstantTimeEq;
+    bearer(headers)
         .is_some_and(|provided| bool::from(provided.as_bytes().ct_eq(expected.as_bytes())))
 }

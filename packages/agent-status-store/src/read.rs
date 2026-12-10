@@ -348,3 +348,40 @@ pub fn usage(db: &Connection, id: &str, now: i64) -> Result<Report> {
     }
     Ok(report)
 }
+
+const TOKEN_QUERY: &str = "SELECT id,label,created_at,last_used_at,revoked_at FROM ingest_tokens";
+
+fn scan_token(row: &Row<'_>) -> rusqlite::Result<IngestToken> {
+    Ok(IngestToken {
+        id: row.get(0)?,
+        label: row.get(1)?,
+        created_at: row.get(2)?,
+        last_used_at: row.get(3)?,
+        revoked_at: row.get(4)?,
+    })
+}
+
+/// Every ingest token, newest first; equal creation times order by ascending ID.
+pub fn ingest_tokens(db: &Connection) -> Result<Vec<IngestToken>> {
+    Ok(db
+        .prepare(&format!("{TOKEN_QUERY} ORDER BY created_at DESC,id ASC"))?
+        .query_map([], scan_token)?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn ingest_token(db: &Connection, id: &str) -> Result<IngestToken> {
+    db.query_row(&format!("{TOKEN_QUERY} WHERE id=?"), [id], scan_token)
+        .optional()?
+        .ok_or(Error::TokenNotFound)
+}
+
+/// Finds the non-revoked token whose stored digest matches `secret`.
+pub fn active_ingest_token(db: &Connection, secret: &str) -> Result<Option<IngestToken>> {
+    Ok(db
+        .query_row(
+            &format!("{TOKEN_QUERY} WHERE token_hash=? AND revoked_at IS NULL"),
+            [&crate::token_hash(secret)[..]],
+            scan_token,
+        )
+        .optional()?)
+}

@@ -32,7 +32,7 @@ pub(super) async fn patch(
     if fields.is_hidden.is_none() && fields.dismiss_completion != Some(true) {
         return error(StatusCode::BAD_REQUEST, "no recognized patch fields");
     }
-    forward(&state, Method::PATCH, &id, false, headers, body).await
+    forward(&state, Method::PATCH, &["agents", &id], headers, body).await
 }
 
 pub(super) async fn focus(
@@ -40,14 +40,48 @@ pub(super) async fn focus(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    forward(&state, Method::POST, &id, true, headers, Bytes::new()).await
+    forward(
+        &state,
+        Method::POST,
+        &["agents", &id, "focus"],
+        headers,
+        Bytes::new(),
+    )
+    .await
 }
 
+/// The ingester validates the label; its status and JSON body are returned unchanged.
+pub(super) async fn create_token(
+    ExtractState(state): ExtractState<Arc<State>>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let Ok(body) = body else {
+        return error(StatusCode::BAD_REQUEST, "failed to read request body");
+    };
+    forward(&state, Method::POST, &["tokens"], headers, body).await
+}
+
+pub(super) async fn revoke_token(
+    ExtractState(state): ExtractState<Arc<State>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    forward(
+        &state,
+        Method::DELETE,
+        &["tokens", &id],
+        headers,
+        Bytes::new(),
+    )
+    .await
+}
+
+/// Forwards one mutation to `/api/v1/internal/<segments>`; each segment is encoded exactly once.
 async fn forward(
     state: &State,
     method: Method,
-    id: &str,
-    focus: bool,
+    segments: &[&str],
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -60,26 +94,25 @@ async fn forward(
             );
         }
     };
-    let Ok(mut segments) = target.path_segments_mut() else {
+    let Ok(mut path) = target.path_segments_mut() else {
         return error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "failed to create proxy request",
         );
     };
-    segments
-        .pop_if_empty()
-        .extend(["api", "v1", "internal", "agents"])
-        .push(id);
-    if focus {
-        segments.push("focus");
-    }
-    drop(segments);
+    path.pop_if_empty()
+        .extend(["api", "v1", "internal"])
+        .extend(segments);
+    drop(path);
     let mut request = state
         .client
         .request(method, target)
         .header(header::CONTENT_TYPE, "application/json")
         .body(body);
-    if !state.config.auth_token.is_empty() {
+    // A dedicated ingester credential always wins, so a client credential is never forwarded.
+    if !state.config.ingester_token.is_empty() {
+        request = request.bearer_auth(&state.config.ingester_token);
+    } else if !state.config.auth_token.is_empty() {
         request = request.bearer_auth(&state.config.auth_token);
     } else if let Some(value) = headers.get(header::AUTHORIZATION) {
         request = request.header(header::AUTHORIZATION, value);

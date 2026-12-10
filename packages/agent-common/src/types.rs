@@ -260,3 +260,13 @@ impl Serialize for ServerEvent {
         map.end()
     }
 }
+/// Per-machine observer ingest credential metadata. The secret itself is never part of this record.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct IngestToken {
+    pub id: String,
+    pub label: String,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+}

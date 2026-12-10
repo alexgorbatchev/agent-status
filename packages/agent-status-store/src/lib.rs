@@ -39,6 +39,12 @@ pub fn open_writer(path: impl AsRef<Path>) -> Result<Connection> {
     Ok(db)
 }
 
+/// SHA-256 digest of a complete ingest token secret, the only form the database stores.
+pub fn token_hash(secret: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(secret.as_bytes()).into()
+}
+
 pub fn open_reader(path: impl AsRef<Path>) -> Result<Connection> {
     let db = Connection::open_with_flags(
         path,
@@ -61,6 +67,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("agent not found")]
     NotFound,
+    #[error("token not found")]
+    TokenNotFound,
     #[error("unsupported database schema version {0}")]
     SchemaVersion(i64),
     #[error("agents harness constraint does not match the version 10 schema")]

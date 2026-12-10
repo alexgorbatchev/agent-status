@@ -36,6 +36,7 @@ fn native_flags_and_environment_precedence_preserve_paths_csv_and_sensitive_conf
         ("XDG_RUNTIME_DIR", "/runtime"),
         ("AGENT_STATUS_TOKEN", "configured"),
         ("AGENT_STATUS_INGESTER_URL", "http://ingester:4501"),
+        ("AGENT_STATUS_INGESTER_TOKEN", "ingester-env"),
         ("AGENT_STATUS_LOG_DIR", "/logs"),
         ("AGENT_STATUS_LOG_FILE", "/logs/server.log"),
     ];
@@ -60,6 +61,7 @@ fn native_flags_and_environment_precedence_preserve_paths_csv_and_sensitive_conf
     );
     assert_eq!(options.api.auth_token, "configured");
     assert_eq!(options.api.ingester_url, "http://ingester:4501");
+    assert_eq!(options.api.ingester_token, "ingester-env");
     assert_eq!(options.log_file, Path::new("/logs/server.log"));
     assert!(output.is_empty());
     let Action::Serve(options) = parse(
@@ -74,6 +76,8 @@ fn native_flags_and_environment_precedence_preserve_paths_csv_and_sensitive_conf
             "--token=",
             "--ingester-url",
             "http://local:99",
+            "--ingester-token",
+            "ingester-flag",
             "--cors-origin",
             "http://one,http://two",
             "--cors-origin",
@@ -98,6 +102,7 @@ fn native_flags_and_environment_precedence_preserve_paths_csv_and_sensitive_conf
     assert_eq!(options.socket, Path::new("custom.sock"));
     assert!(options.api.auth_token.is_empty());
     assert_eq!(options.api.ingester_url, "http://local:99");
+    assert_eq!(options.api.ingester_token, "ingester-flag");
     assert_eq!(
         options.api.cors_origins,
         ["http://one", "http://two", "http://comma,inside"]
@@ -133,6 +138,7 @@ fn default_paths_handle_absent_and_empty_xdg_home_without_touching_files() {
         };
         assert_eq!(options.database, Path::new(database));
         assert_eq!(options.socket, Path::new(socket));
+        assert!(options.api.ingester_token.is_empty());
     }
 }
 
