@@ -143,6 +143,15 @@ async fn non_git_fallback_preserves_cwd_and_branch_but_never_swallows_cancellati
     let (project, workspace) = resolver.resolve(&cancel, dir.path(), "hint").await.unwrap();
     assert!(project.id.starts_with("local/"));
     assert_eq!(workspace.branch, "hint");
+    let deleted = dir.path().join("deleted-worktree");
+    let (project, workspace) = resolver.resolve(&cancel, &deleted, "hint").await.unwrap();
+    assert_eq!(project.canonical_root, deleted.to_string_lossy());
+    assert_eq!(project.name, "deleted-worktree");
+    assert_eq!(workspace.cwd, deleted.to_string_lossy());
+    assert_eq!(workspace.branch, "hint");
+    let (root_project, root_workspace) = resolver.resolve(&cancel, "/", "").await.unwrap();
+    assert_eq!(root_project.name, "default");
+    assert_eq!(root_workspace.cwd, "/");
     cancel.cancel();
     assert_eq!(
         resolver

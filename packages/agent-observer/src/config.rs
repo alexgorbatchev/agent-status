@@ -4,6 +4,19 @@ use agent_common::types::EnvironmentInfo;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
+fn account(user: Option<uzers::User>, env: &dyn Fn(&str) -> Option<String>) -> (String, String) {
+    if let Some(user) = user {
+        return (
+            user.uid().to_string(),
+            user.name().to_string_lossy().into_owned(),
+        );
+    }
+    let uid = env("UID")
+        .filter(|uid| !uid.is_empty())
+        .unwrap_or_else(|| "0".into());
+    (uid, env("USER").unwrap_or_default())
+}
+
 /// Agent-status paths, resolved independently of the reusable watcher defaults.
 #[derive(Clone, Debug)]
 pub struct Paths {
@@ -66,25 +79,16 @@ pub struct Identity {
 
 impl Identity {
     pub fn capture() -> Self {
-        let uid = uzers::get_current_uid();
-        let user = uzers::get_user_by_uid(uid);
+        let (uid, username) = account(uzers::get_user_by_uid(uzers::get_current_uid()), &|key| {
+            std::env::var(key).ok()
+        });
         Self {
             machine_id: platform_machine_id(),
             hostname: hostname::get()
                 .map(|h| h.to_string_lossy().into_owned())
                 .unwrap_or_default(),
-            uid: user
-                .as_ref()
-                .map(|u| u.uid().to_string())
-                .unwrap_or_else(|| {
-                    std::env::var("UID")
-                        .ok()
-                        .filter(|u| !u.is_empty())
-                        .unwrap_or_else(|| "0".into())
-                }),
-            username: user
-                .map(|u| u.name().to_string_lossy().into_owned())
-                .unwrap_or_else(|| std::env::var("USER").unwrap_or_default()),
+            uid,
+            username,
         }
     }
 
@@ -122,6 +126,26 @@ impl Identity {
             is_stale: false,
             last_heartbeat_at: now_ms,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::account;
+
+    #[test]
+    fn unmapped_account_keeps_the_environment_fallback_used_for_observer_identity() {
+        let env = |key: &str| match key {
+            "UID" => Some("10741".into()),
+            "USER" => Some("observer".into()),
+            _ => None,
+        };
+        assert_eq!(account(None, &env), ("10741".into(), "observer".into()));
+        assert_eq!(account(None, &|_| None), ("0".into(), String::new()));
+        assert_eq!(
+            account(None, &|_| Some(String::new())),
+            ("0".into(), String::new())
+        );
     }
 }
 
