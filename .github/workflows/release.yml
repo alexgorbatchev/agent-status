@@ -3,7 +3,12 @@ name: Release
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/release.yml']
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/scripts/observer-wss-smoke.ts'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'packages/agent-observer/**'
   push:
     tags: ['v*']
   workflow_dispatch:
@@ -55,6 +60,9 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
@@ -73,6 +81,7 @@ jobs:
             build_args+=(--package "$package")
           done
           cargo build --locked --release --target "$TARGET" "${build_args[@]}"
+          bun .github/scripts/observer-wss-smoke.ts "target/$TARGET/release/agent-observer"
           mkdir -p dist
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT

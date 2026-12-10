@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "agent-ingester"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agent-common",
  "agent-status-store",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "agent-observer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agent-common",
  "agent-watcher",
@@ -115,6 +115,7 @@ dependencies = [
  "path-clean",
  "pathdiff",
  "percent-encoding",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -149,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "agent-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agent-common",
  "agent-status-store",
