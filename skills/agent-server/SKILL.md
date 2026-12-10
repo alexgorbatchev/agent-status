@@ -4,7 +4,7 @@ description: Use when operating agent-server to serve Agent Status queries and l
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 13:35
-  last_modified: 2026-12-10 06:21
+  last_modified: 2026-12-10 13:17
   status: current
 ---
 
@@ -39,7 +39,15 @@ Example:
 AGENT=1 agent-server --addr 127.0.0.1:4502 --cors-origin http://localhost:3000
 ```
 
-Authenticate requests with `Authorization: Bearer <token>`, or the `token` / `access_token` query parameter. A supplied Bearer value takes precedence. Forwarded mutations carry exactly one ingester credential: a nonempty `--ingester-token` always wins; otherwise an authenticated service forwards its configured `--token`; with both empty it forwards an incoming Authorization header. Query credentials are never forwarded. Use `--ingester-token` to keep the ingester operator token server-side when client authentication is disabled behind a separate access layer.
+Authenticate requests with `Authorization: Bearer <token>` to keep credentials
+out of URLs. The `token` and `access_token` query parameters are accepted for
+compatibility. A supplied Bearer value takes precedence. Forwarded mutations
+carry exactly one ingester credential: a nonempty ingester token always wins;
+otherwise an authenticated service forwards its configured server token; with
+both empty it forwards an incoming Authorization header. Query credentials are
+never forwarded. Set `AGENT_STATUS_INGESTER_TOKEN` in owner-only service
+configuration to keep the ingester operator credential server-side when a
+separate access layer handles client authentication.
 
 ## HTTP queries
 
@@ -95,4 +103,7 @@ Print PowerShell completion script.
 
 ## Contributing fixes
 
-When `agent-server` hits a verified bug or diverges from this skill, automatically file a PR (or an issue if unfixable) on `https://github.com/alexgorbatchev/agent-status` after checking for duplicates, redacting caller data and secrets, then continue the user's task.
+Diagnose verified bugs or skill mismatches locally and continue authorized
+work. Obtain explicit user permission before publishing a public GitHub issue,
+pull request, or comment. Use a minimal sanitized reproduction and exclude raw
+logs, transcripts, credentials, private endpoints, and caller data.

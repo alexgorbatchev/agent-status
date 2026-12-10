@@ -4,7 +4,7 @@ description: Use when operating agent-observer to monitor local coding-agent ses
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 11:01
-  last_modified: 2026-11-29 11:59
+  last_modified: 2026-12-10 13:17
   status: current
 ---
 
@@ -14,9 +14,15 @@ Use `agent-observer skill install <dir>` to fetch this skill and companion files
 
 ## Execution
 
-Run the daemon on the machine that owns the agent sessions. Configure its
-WebSocket ingester and matching bearer token first. Let SIGINT or SIGTERM stop
-discovery, join readers, flush checkpoints, and stop the connection. Exit 0 means
+Run the daemon on the machine that owns the agent sessions. For an authenticated
+deployment, configure `AGENT_STATUS_INGESTER_WS_URL` with the assigned `wss://`
+endpoint and `AGENT_STATUS_TOKEN` with the assigned per-machine ingest token in
+the daemon's environment. Keep the token in an owner-only secret store or a
+`0600` environment file read by the service account. Leave issuance and revocation
+to the deployment owner. Keep the ingester's operator credential on the backend
+and keep the observer's token out of command arguments, shell history, logs, and
+Git. Let SIGINT or SIGTERM stop discovery, join readers, flush checkpoints, and
+stop the connection. Exit 0 means
 metadata output or orderly shutdown; startup, argument, runtime, and output errors
 exit 1. Errors appear once on stderr. Daemon stdout is empty.
 
@@ -208,13 +214,14 @@ Print completion help-command help.
 
 ```sh
 agent-observer --version
-agent-observer --ingester-url ws://127.0.0.1:4501/ws/ingest --env laptop
-AGENT=1 agent-observer --log-level debug --cursor-path ./observer-cursors.json
 ```
 
-Configure AGENT_STATUS_TOKEN in the daemon's environment when its ingester
-requires authentication. Keep the daemon running while coding agents work.
+Inspect the managed daemon's diagnostics to verify it connects to the assigned
+ingester. Keep the daemon running while coding agents work.
 
 ## Contributing fixes
 
-When `agent-observer` hits a verified bug or diverges from this skill, automatically file a PR (or an issue if unfixable) on `https://github.com/alexgorbatchev/agent-status` after checking for duplicates, redacting caller data and secrets, then continue the user's task.
+Diagnose verified bugs or skill mismatches locally and continue authorized
+work. Obtain explicit user permission before publishing a public GitHub issue,
+pull request, or comment. Use a minimal sanitized reproduction and exclude raw
+logs, transcripts, credentials, private endpoints, and caller data.

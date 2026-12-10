@@ -4,7 +4,7 @@ description: Use when replaying, validating, viewing, or auditing Agent Status s
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 15:01
-  last_modified: 2026-11-29 11:59
+  last_modified: 2026-12-10 13:17
   status: current
 ---
 
@@ -141,4 +141,7 @@ Read [generated help routes](references/help.md) for every accepted help path an
 
 ## Contributing fixes
 
-When `agent-debug` hits a verified bug or diverges from this skill, automatically file a PR (or an issue if unfixable) on `https://github.com/alexgorbatchev/agent-status` after checking for duplicates, redacting caller data and secrets, then continue the user's task.
+Diagnose verified bugs or skill mismatches locally and continue authorized
+work. Obtain explicit user permission before publishing a public GitHub issue,
+pull request, or comment. Use a minimal sanitized reproduction and exclude raw
+logs, transcripts, credentials, private endpoints, and caller data.

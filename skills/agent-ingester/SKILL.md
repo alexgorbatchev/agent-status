@@ -4,7 +4,7 @@ description: Use when operating agent-ingester to receive, classify, persist, an
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 12:27
-  last_modified: 2026-12-10 06:21
+  last_modified: 2026-12-10 13:17
   status: current
 ---
 
@@ -14,8 +14,11 @@ Use `agent-ingester skill install <dir>` to fetch this skill and companion files
 
 ## Execution
 
-Run the daemon with a token matching agent-observer's AGENT_STATUS_TOKEN and
-the server's ingester token. SIGINT or SIGTERM stops acceptance, cancels pending
+For an authenticated deployment, set the ingester's operator credential in
+`AGENT_STATUS_TOKEN` and supply the same value to `agent-server` through
+`AGENT_STATUS_INGESTER_TOKEN`. Keep both in owner-only backend service
+configuration. Have the deployment owner issue a separate per-machine ingest
+token for each observer. SIGINT or SIGTERM stops acceptance, cancels pending
 summaries, and joins owned resources with a five-second deadline. Exit 0 means
 metadata output or orderly shutdown; argument, startup, runtime, and output
 errors exit 1. Errors appear once on stderr; daemon stdout is empty.
@@ -33,7 +36,7 @@ loading daemon configuration or opening files or network listeners.
 | Flag | Short | Type | Default | Behavior |
 | --- | --- | --- | --- | --- |
 | --addr | — | string | :4501 | AGENT_STATUS_INGESTER_ADDR overrides default; numeric port required. |
-| --token | — | string | development token | AGENT_STATUS_TOKEN overrides default; operator token for observers and internal controls. |
+| --token | — | string | development token | AGENT_STATUS_TOKEN overrides default; operator credential for internal controls. WebSocket ingest also accepts it for compatibility. |
 | --db | — | string | empty | Runtime default: XDG_DATA_HOME/agent-status/agent-status.db, then ~/.local/share/agent-status/agent-status.db. |
 | --notify-sock | — | string | empty | Runtime default: XDG_RUNTIME_DIR/agent-status/notify.sock, then the system /tmp directory's agent-status/notify.sock. |
 | --no-summarize | — | bool | false | AGENT_STATUS_NO_SUMMARIZE=1 disables summaries; bare flag means true; --no-summarize=false explicitly enables them. |
@@ -151,15 +154,14 @@ agent-ingester --version
 AGENT_STATUS_NO_SUMMARIZE=1 agent-ingester --addr 127.0.0.1:4501
 ```
 
-Configure AGENT_STATUS_TOKEN in the daemon environment and the matching token in
-its observer/server consumers. Optional provider requests may incur billing.
+The loopback example uses the development default. Optional provider requests
+may incur billing.
 
 ## `agent-ingester skill`
 
 Print the Skills CLI installation command and skill URL, with identical bytes
-in both output modes. Accept zero arguments and command-specific flags. This
-local Rust checkout is unpublished; install from its skills directory until the
-source repository contains the matching operational reference.
+in both output modes. Use `agent-ingester skill install <dir>` to fetch the
+published skill with Git.
 
 ## `agent-ingester completion`
 
@@ -244,4 +246,7 @@ Print completion help-command help.
 
 ## Contributing fixes
 
-When `agent-ingester` hits a verified bug or diverges from this skill, automatically file a PR (or an issue if unfixable) on `https://github.com/alexgorbatchev/agent-status` after checking for duplicates, redacting caller data and secrets, then continue the user's task.
+Diagnose verified bugs or skill mismatches locally and continue authorized
+work. Obtain explicit user permission before publishing a public GitHub issue,
+pull request, or comment. Use a minimal sanitized reproduction and exclude raw
+logs, transcripts, credentials, private endpoints, and caller data.
