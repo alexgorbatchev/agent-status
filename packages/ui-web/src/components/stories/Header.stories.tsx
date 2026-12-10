@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { expect, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { Header } from "../Header";
 import { fixture_agentStateRunning, fixture_agentStateWaitingQuestion, fixture_environmentInfo } from "./fixtures";
 
@@ -74,5 +74,22 @@ export const ActiveFilterEnabled: Story = {
     await expect(activeBtn).toBeInTheDocument();
     await expect(activeBtn).toHaveAttribute("aria-pressed", "true");
     await expect(activeBtn).toHaveAttribute("aria-label", "Disable active agents filter");
+  },
+};
+
+export const WithTokensButton: Story = {
+  args: {
+    agents: [fixture_agentStateRunning],
+    environments: [fixture_environmentInfo],
+    isConnected: true,
+    onOpenHelp: fn(),
+    onOpenTokens: fn(),
+  },
+  async play({ canvasElement, args }) {
+    const canvas = within(canvasElement);
+    const tokensButton = canvas.getByRole("button", { name: "Tokens" });
+    await userEvent.click(tokensButton);
+    await expect(args.onOpenTokens).toHaveBeenCalledTimes(1);
+    await expect(args.onOpenHelp).not.toHaveBeenCalled();
   },
 };

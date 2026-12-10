@@ -1,4 +1,11 @@
-import type { IAgentState, IEnvironmentInfo, ITelemetryFrame, ITokenUsage } from "../../types";
+import type {
+  IAgentState,
+  IEnvironmentInfo,
+  ICreatedIngestToken,
+  IIngestToken,
+  ITelemetryFrame,
+  ITokenUsage,
+} from "../../types";
 
 export const fixture_environmentInfo: IEnvironmentInfo = {
   id: "env-1",
@@ -640,3 +647,32 @@ export const fixture_agentStateAgy: IAgentState = {
   id: "env-1:agy:session-1",
   harness: "agy",
 };
+
+export const fixture_tokensNow: IIngestToken["createdAt"] = 1765400000000;
+
+export const fixture_ingestTokenDevbox: IIngestToken = {
+  id: "3f9c0a1b2c3d4e5f",
+  label: "devbox",
+  createdAt: 1765400000000 - 3 * 86_400_000,
+  lastUsedAt: 1765400000000 - 4 * 60_000,
+  revokedAt: null,
+};
+
+export const fixture_ingestTokenBuilder: IIngestToken = {
+  id: "7a1d2e3f4b5c6d7e",
+  label: "cloud-builder",
+  createdAt: 1765400000000 - 26 * 3_600_000,
+  lastUsedAt: null,
+  revokedAt: null,
+};
+
+export const fixture_ingestTokenRevoked: IIngestToken = {
+  id: "0b1c2d3e4f5a6b7c",
+  label: "old-laptop",
+  createdAt: 1765400000000 - 12 * 86_400_000,
+  lastUsedAt: 1765400000000 - 9 * 86_400_000,
+  revokedAt: 1765400000000 - 2 * 3_600_000,
+};
+
+export const fixture_ingestTokenSecret: ICreatedIngestToken["secret"] =
+  "ast_storybook-example-only-not-a-real-token-000";

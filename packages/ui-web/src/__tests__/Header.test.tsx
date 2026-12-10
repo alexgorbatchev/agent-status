@@ -103,4 +103,17 @@ describe("Header Component", () => {
     expect(htmlActive).toContain("bg-blue-950/70");
     expect(htmlActive).toContain("text-blue-300");
   });
+
+  it("renders the Tokens button only when a tokens handler is provided", () => {
+    const withoutHandler = renderToStaticMarkup(
+      <Header agents={[]} environments={[]} isConnected={true} onOpenHelp={() => {}} />,
+    );
+    expect(withoutHandler).not.toContain('data-testid="Header--tokens-button"');
+
+    const withHandler = renderToStaticMarkup(
+      <Header agents={[]} environments={[]} isConnected={true} onOpenTokens={() => {}} />,
+    );
+    expect(withHandler).toContain('data-testid="Header--tokens-button"');
+    expect(withHandler).toContain("<span>Tokens</span>");
+  });
 });

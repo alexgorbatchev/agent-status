@@ -1,5 +1,6 @@
 export type A11yNodeType =
   | "Card"
+  | "Dialog"
   | "Banner"
   | "Badge"
   | "Status"
@@ -164,6 +165,16 @@ function classifyElement(element: IDomElement): IClassificationResult | null {
     }
     return {
       type: "Card",
+      value: cleanText(accessibleName),
+      isContainer: true,
+    };
+  }
+
+  // Dialog container: role="dialog", named by aria-label or its first heading
+  if (role === "dialog") {
+    const accessibleName = element.getAttribute("aria-label")?.trim() || findHeadingText(element) || "Dialog";
+    return {
+      type: "Dialog",
       value: cleanText(accessibleName),
       isContainer: true,
     };
@@ -389,6 +400,8 @@ function formatNodeLabel(node: IA11yNode): string {
   switch (node.type) {
     case "Card":
       return `Card: "${node.value}"`;
+    case "Dialog":
+      return `Dialog: "${node.value}"`;
     case "Banner":
       return `Banner: "${node.value}"`;
     case "Badge":

@@ -1,4 +1,4 @@
-import type { IAgentState, IEnvironmentInfo, ITelemetryFrame } from "../types";
+import type { IAgentState, IEnvironmentInfo, IIngestToken, ITelemetryFrame } from "../types";
 
 export const fixture_environmentInfo: IEnvironmentInfo = {
   id: "env-1",
@@ -407,3 +407,20 @@ export const fixture_telemetryFrameThinkingAnsi: ITelemetryFrame = {
     toolOutput: null,
   },
 };
+
+export const fixture_ingestTokens: IIngestToken[] = [
+  {
+    id: "3f9c0a1b2c3d4e5f",
+    label: "devbox",
+    createdAt: 1765400000000 - 3 * 86_400_000,
+    lastUsedAt: 1765400000000 - 4 * 60_000,
+    revokedAt: null,
+  },
+  {
+    id: "0b1c2d3e4f5a6b7c",
+    label: "old-laptop",
+    createdAt: 1765400000000 - 12 * 86_400_000,
+    lastUsedAt: null,
+    revokedAt: 1765400000000 - 2 * 3_600_000,
+  },
+];

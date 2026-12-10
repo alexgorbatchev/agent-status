@@ -214,6 +214,30 @@ describe("a11ySnapshot utility", () => {
       expect(tree).toBe(expected);
     });
 
+    it("formats a dialog named by its heading or aria-label", () => {
+      const doc = new MockDocument();
+
+      const dialog = doc.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      const title = doc.createElement("h2");
+      title.textContent = "Ingest tokens";
+      dialog.appendChild(title);
+      const closeButton = doc.createElement("button");
+      closeButton.setAttribute("aria-label", "Close tokens dialog");
+      dialog.appendChild(closeButton);
+
+      expect(formatA11yTree(dialog)).toBe(
+        ['Dialog: "Ingest tokens"', '  ├─ Heading: "Ingest tokens"', "  └─ Button: [Close tokens dialog]"].join("\n"),
+      );
+
+      dialog.setAttribute("aria-label", "Token manager");
+      expect(formatA11yTree(dialog).split("\n")[0]).toBe('Dialog: "Token manager"');
+
+      const unnamed = doc.createElement("div");
+      unnamed.setAttribute("role", "dialog");
+      expect(formatA11yTree(unnamed)).toBe('Dialog: "Dialog"');
+    });
+
     it("formats an attention banner structure from native DOM elements", () => {
       const doc = new MockDocument();
 

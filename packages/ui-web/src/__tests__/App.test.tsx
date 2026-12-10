@@ -533,6 +533,47 @@ describe("App Layout & Session Visibility", () => {
     await unmount();
   });
 
+  it("opens the tokens dialog from the header and loads tokens with the app credential", async () => {
+    const { mockDoc, cleanup } = setupMockDomEnvironment();
+    envCleanup = cleanup;
+    const originalFetch = globalThis.fetch;
+    const requests: string[] = [];
+    globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      requests.push(`${init?.method} ${String(url)} ${JSON.stringify(init?.headers)}`);
+      return new Response(JSON.stringify({ tokens: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    try {
+      const { container, unmount } = await mountComponent(
+        <App apiBaseUrl="http://api.test" token="operator" />,
+        mockDoc,
+      );
+      expect(container.querySelector('[data-testid="TokensDialog"]')).toBeNull();
+
+      const tokensBtn = container.querySelector('[data-testid="Header--tokens-button"]');
+      assert(tokensBtn, "Header--tokens-button must exist");
+      await act(async () => {
+        tokensBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(container.querySelector('[data-testid="TokensDialog--empty"]')?.textContent).toBe(
+        "No tokens yet. Create one per machine.",
+      );
+      expect(requests).toEqual(['GET http://api.test/api/v1/tokens {"Authorization":"Bearer operator"}']);
+
+      const closeBtn = container.querySelector('[data-testid="TokensDialog--footer-close-button"]');
+      assert(closeBtn, "TokensDialog footer close button must exist");
+      await act(async () => {
+        closeBtn.click();
+      });
+      expect(container.querySelector('[data-testid="TokensDialog"]')).toBeNull();
+      await unmount();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("displays App--no-active-empty-state when active filter is enabled and no active agents match", async () => {
     const { mockDoc, cleanup } = setupMockDomEnvironment();
     envCleanup = cleanup;

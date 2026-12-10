@@ -9,6 +9,7 @@ import type {
   ActivityState,
   IFileModification,
   IProjectTreeGroup,
+  IIngestTokensApi,
 } from "../types";
 
 export type AgentSelectCallback = (agent: IAgentState) => void;
@@ -61,11 +62,21 @@ export interface IHeaderProps {
   isActiveFilter?: boolean;
   onToggleActiveFilter?: () => void;
   onOpenHelp?: () => void;
+  onOpenTokens?: () => void;
   now?: number;
 }
 
 export interface IStateHelpDialogProps {
   onClose: () => void;
+}
+
+export type CopyTextCallback = (text: string) => Promise<void>;
+
+export interface ITokensDialogProps {
+  api: IIngestTokensApi;
+  onClose: () => void;
+  copyText?: CopyTextCallback;
+  now?: number;
 }
 
 export interface IAttentionBannerProps {

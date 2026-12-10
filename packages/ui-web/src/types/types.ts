@@ -236,3 +236,34 @@ export interface IEventStreamState {
   error: string | null;
   updateAgent?: (agent: IAgentState) => void;
 }
+
+export interface IIngestToken {
+  id: string;
+  label: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+}
+
+export interface ICreatedIngestToken {
+  token: IIngestToken;
+  secret: string;
+}
+
+export interface IApiSuccess<T> {
+  ok: true;
+  value: T;
+}
+
+export interface IApiFailure {
+  ok: false;
+  error: string;
+}
+
+export type ApiResult<T> = IApiSuccess<T> | IApiFailure;
+
+export interface IIngestTokensApi {
+  listTokens: () => Promise<ApiResult<IIngestToken[]>>;
+  createToken: (label: string) => Promise<ApiResult<ICreatedIngestToken>>;
+  revokeToken: (id: string) => Promise<ApiResult<IIngestToken>>;
+}

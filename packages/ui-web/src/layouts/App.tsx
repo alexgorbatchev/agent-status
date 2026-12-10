@@ -13,7 +13,8 @@ import { ViewSwitcher } from "../components/ViewSwitcher";
 import { IconWrapper } from "../components/IconWrapper";
 import { Layers, Server, Eye, EyeOff, Activity } from "lucide-react";
 import { DEFAULT_DEV_TOKEN } from "../utils/config";
-import { dismissCompletion, setAgentVisibility } from "../services/api";
+import { createIngestTokensApi, dismissCompletion, setAgentVisibility } from "../services/api";
+import { TokensDialog } from "../components/TokensDialog";
 import { clsx } from "clsx";
 
 export interface IAppProps {
@@ -26,6 +27,8 @@ export function App({ apiBaseUrl, token = DEFAULT_DEV_TOKEN }: IAppProps = {}): 
   const [groupBy, setGroupBy] = useState<GroupByOption>("project");
   const [selectedAgent, setSelectedAgent] = useState<IAgentState | null>(null);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [isTokensOpen, setIsTokensOpen] = useState(false);
+  const tokensApi = useMemo(() => createIngestTokensApi(apiBaseUrl, token), [apiBaseUrl, token]);
   const [showHidden, setShowHidden] = useState<boolean>(false);
   const [showFinished, setShowFinished] = useState<boolean>(false);
   const [isActiveFilter, setIsActiveFilter] = useState<boolean>(false);
@@ -120,6 +123,7 @@ export function App({ apiBaseUrl, token = DEFAULT_DEV_TOKEN }: IAppProps = {}): 
         isActiveFilter={isActiveFilter}
         onToggleActiveFilter={() => setIsActiveFilter((prev) => !prev)}
         onOpenHelp={() => setIsHelpOpen(true)}
+        onOpenTokens={() => setIsTokensOpen(true)}
       />
 
       <main data-testid="App--main" className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6">
@@ -260,6 +264,9 @@ export function App({ apiBaseUrl, token = DEFAULT_DEV_TOKEN }: IAppProps = {}): 
 
       {/* State & Lifecycle Help Modal */}
       {isHelpOpen && <StateHelpDialog onClose={() => setIsHelpOpen(false)} />}
+
+      {/* Ingest Tokens Modal */}
+      {isTokensOpen && <TokensDialog api={tokensApi} onClose={() => setIsTokensOpen(false)} />}
     </div>
   );
 }

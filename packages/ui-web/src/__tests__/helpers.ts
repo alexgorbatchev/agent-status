@@ -1,6 +1,15 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { JSX } from "react";
+import type { ApiResult, IIngestToken, IIngestTokensApi } from "../types";
+
+export function createListOnlyTokensApi(listResult: ApiResult<IIngestToken[]>): IIngestTokensApi {
+  return {
+    listTokens: () => Promise.resolve(listResult),
+    createToken: () => Promise.resolve({ ok: false, error: "not supported in this test" }),
+    revokeToken: () => Promise.resolve({ ok: false, error: "not supported in this test" }),
+  };
+}
 
 type EventListenerFn = (event: unknown) => void;
 

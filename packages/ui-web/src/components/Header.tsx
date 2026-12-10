@@ -7,7 +7,7 @@ import {
   formatCurrency,
   isAgentRequiringAttention,
 } from "../utils/agentUtils";
-import { Bot, AlertCircle, DollarSign, Activity, Server, HelpCircle } from "lucide-react";
+import { Bot, AlertCircle, DollarSign, Activity, Server, HelpCircle, KeyRound } from "lucide-react";
 import { clsx } from "clsx";
 
 function resolveCurrentTime(): number {
@@ -21,6 +21,7 @@ export function Header({
   isActiveFilter,
   onToggleActiveFilter,
   onOpenHelp,
+  onOpenTokens,
   now: propNow,
 }: IHeaderProps): React.JSX.Element {
   const now = propNow ?? resolveCurrentTime();
@@ -110,6 +111,21 @@ export function Header({
           </IconWrapper>
           <span className="font-semibold">{formatCurrency(totalSpend)}</span>
         </div>
+
+        {/* Ingest Tokens Button */}
+        {onOpenTokens && (
+          <button
+            type="button"
+            data-testid="Header--tokens-button"
+            onClick={onOpenTokens}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <IconWrapper size="md" tone="muted">
+              <KeyRound size={16} aria-hidden="true" />
+            </IconWrapper>
+            <span>Tokens</span>
+          </button>
+        )}
 
         {/* State Legend Help Button */}
         {onOpenHelp && (
