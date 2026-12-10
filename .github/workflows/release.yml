@@ -6,6 +6,12 @@ on:
     paths: ['.github/workflows/release.yml']
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to verify
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,6 +22,7 @@ concurrency:
 
 jobs:
   package:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -86,13 +93,17 @@ jobs:
           compression-level: 0
 
   publish:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: package
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
@@ -113,10 +124,14 @@ jobs:
             "agent-server_${version}_linux_amd64.tar.gz"
           )
           sha256sum "${archives[@]}" > checksums.txt
+          notes="$RUNNER_TEMP/release-notes.md"
+          git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME" > "$notes"
+          test -s "$notes"
           gh release create "$GITHUB_REF_NAME" "${archives[@]}" checksums.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-from-tag
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$notes"
 
   verify-downloads:
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch') }}
     needs: publish
     strategy:
       fail-fast: false
@@ -127,12 +142,13 @@ jobs:
     env:
       PLATFORM: ${{ matrix.platform }}
       PACKAGES: ${{ matrix.packages }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Download and run the published binaries
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          version="${RELEASE_TAG#v}"
+          base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
           cd "$stage"
