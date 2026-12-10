@@ -48,11 +48,30 @@ export function TokensDialog({
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<IRevokeError | null>(null);
   const [tickNow, setTickNow] = useState<number>(() => Date.now());
+  const [isConfirmingClose, setIsConfirmingClose] = useState(false);
   const now = fixedNow ?? tickNow;
+  const isSecretShowing = revealedSecret !== null;
+
+  // While the one-time secret is showing, closing would discard its only copy:
+  // Escape and backdrop clicks are ignored, and explicit close buttons ask first.
+  const requestClose = useCallback(() => {
+    if (isSecretShowing) {
+      setIsConfirmingClose(true);
+      return;
+    }
+    onClose();
+  }, [isSecretShowing, onClose]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key !== "Escape") {
+        return;
+      }
+      if (isConfirmingClose) {
+        setIsConfirmingClose(false);
+        return;
+      }
+      if (!isSecretShowing) {
         onClose();
       }
     };
@@ -60,7 +79,7 @@ export function TokensDialog({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onClose]);
+  }, [isConfirmingClose, isSecretShowing, onClose]);
 
   useEffect(() => {
     if (fixedNow !== undefined) {
@@ -156,7 +175,9 @@ export function TokensDialog({
       className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
-          onClose();
+          if (!isSecretShowing) {
+            onClose();
+          }
         }
       }}
     >
@@ -187,7 +208,7 @@ export function TokensDialog({
             type="button"
             aria-label="Close tokens dialog"
             data-testid="TokensDialog--close-button"
-            onClick={onClose}
+            onClick={requestClose}
             className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
           >
             <IconWrapper size="lg">
@@ -289,7 +310,10 @@ export function TokensDialog({
                 <button
                   type="button"
                   data-testid="TokensDialog--done-button"
-                  onClick={() => setRevealedSecret(null)}
+                  onClick={() => {
+                    setRevealedSecret(null);
+                    setIsConfirmingClose(false);
+                  }}
                   className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors cursor-pointer"
                 >
                   Done
@@ -451,14 +475,46 @@ export function TokensDialog({
           data-testid="TokensDialog--footer"
           className="flex items-center justify-end px-5 py-4 border-t border-slate-800 bg-slate-900/90"
         >
-          <button
-            type="button"
-            data-testid="TokensDialog--footer-close-button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-xs transition-colors cursor-pointer"
-          >
-            Close
-          </button>
+          {isConfirmingClose ? (
+            <div
+              role="group"
+              aria-labelledby="TokensDialog--close-confirm-text"
+              data-testid="TokensDialog--close-confirm"
+              className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 w-full text-xs"
+            >
+              <p id="TokensDialog--close-confirm-text" className="text-amber-200 sm:mr-auto">
+                Close without copying the token?
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  data-testid="TokensDialog--discard-token-button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-lg bg-amber-950/50 border border-amber-700/70 text-amber-200 hover:bg-amber-900/50 font-medium transition-colors cursor-pointer"
+                >
+                  Discard token
+                </button>
+                <button
+                  type="button"
+                  autoFocus
+                  data-testid="TokensDialog--keep-open-button"
+                  onClick={() => setIsConfirmingClose(false)}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors cursor-pointer"
+                >
+                  Keep open
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-testid="TokensDialog--footer-close-button"
+              onClick={requestClose}
+              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-xs transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+          )}
         </div>
       </div>
     </div>

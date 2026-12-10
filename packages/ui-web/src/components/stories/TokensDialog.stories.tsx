@@ -150,6 +150,72 @@ export const SecretDismissed: Story = {
   },
 };
 
+export const SecretCloseGuard: Story = {
+  args: {
+    onClose: fn(),
+    api: createMockTokensApi({ secret: fixture_ingestTokenSecret, now: fixture_tokensNow }),
+  },
+  async play({ canvasElement, args }) {
+    const dialog = within(canvasElement).getByRole("dialog");
+    const view = within(dialog);
+    await view.findByText("No tokens yet. Create one per machine.");
+    await userEvent.type(view.getByLabelText("Machine label"), "devbox{Enter}");
+    const secret = await view.findByRole("textbox", { name: "Token secret for devbox" });
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.pointer({ keys: "[MouseLeft]", target: dialog });
+    await expect(args.onClose).not.toHaveBeenCalled();
+    await expect(secret).toHaveValue(fixture_ingestTokenSecret);
+    await expect(view.queryByTestId("TokensDialog--close-confirm")).toBeNull();
+
+    await userEvent.click(view.getByRole("button", { name: "Close tokens dialog" }));
+    const confirm = await view.findByTestId("TokensDialog--close-confirm");
+    await expect(confirm).toHaveTextContent("Close without copying the token?");
+    await expect(args.onClose).not.toHaveBeenCalled();
+    await expect(view.getByRole("button", { name: "Keep open" })).toHaveFocus();
+
+    await userEvent.click(view.getByRole("button", { name: "Keep open" }));
+    await expect(view.queryByTestId("TokensDialog--close-confirm")).toBeNull();
+    await expect(view.getByTestId("TokensDialog--secret")).toBeVisible();
+
+    await userEvent.click(view.getByRole("button", { name: "Close" }));
+    await view.findByTestId("TokensDialog--close-confirm");
+    await userEvent.keyboard("{Escape}");
+    await expect(view.queryByTestId("TokensDialog--close-confirm")).toBeNull();
+    await expect(args.onClose).not.toHaveBeenCalled();
+
+    await userEvent.click(view.getByRole("button", { name: "Close" }));
+    await userEvent.click(await view.findByRole("button", { name: "Discard token" }));
+    await expect(args.onClose).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const SecretDoneRestoresClose: Story = {
+  args: {
+    onClose: fn(),
+    api: createMockTokensApi({ secret: fixture_ingestTokenSecret, now: fixture_tokensNow }),
+  },
+  async play({ canvasElement, args }) {
+    const dialog = within(canvasElement).getByRole("dialog");
+    const view = within(dialog);
+    await view.findByText("No tokens yet. Create one per machine.");
+    await userEvent.type(view.getByLabelText("Machine label"), "devbox{Enter}");
+    await view.findByTestId("TokensDialog--secret");
+
+    await userEvent.click(view.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(view.queryByTestId("TokensDialog--secret")).toBeNull());
+    await expect(view.queryByTestId("TokensDialog--close-confirm")).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    await expect(args.onClose).toHaveBeenCalledTimes(1);
+    await userEvent.pointer({ keys: "[MouseLeft]", target: dialog });
+    await expect(args.onClose).toHaveBeenCalledTimes(2);
+    await userEvent.click(view.getByRole("button", { name: "Close" }));
+    await expect(args.onClose).toHaveBeenCalledTimes(3);
+    await expect(view.queryByTestId("TokensDialog--close-confirm")).toBeNull();
+  },
+};
+
 export const RevokeCancel: Story = {
   args: {
     onClose: fn(),
