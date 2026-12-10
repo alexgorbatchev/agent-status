@@ -5,7 +5,16 @@ edition = "2024"
 license = "MIT"
 description = "Shared telemetry contracts, usage evidence, model capacity resolution, and structured logging"
 
+[features]
+local-focus = ["dep:agent-watcher", "dep:path-clean", "dep:thiserror", "dep:tokio", "dep:tokio-util", "dep:uzers"]
+
 [dependencies]
+agent-watcher = { git = "https://github.com/alexgorbatchev/agent-watcher.git", rev = "fd796ca17e5bdb70d9749347b39d2bd2eadec57e", optional = true }
+path-clean = { version = "1", optional = true }
+thiserror = { version = "2", optional = true }
+tokio = { version = "1", features = ["io-util", "net", "process", "rt", "time", "macros"], optional = true }
+tokio-util = { version = "0.7", features = ["rt"], optional = true }
+uzers = { version = "0.12", optional = true }
 agent-parser = { git = "https://github.com/alexgorbatchev/agent-parser.git", rev = "f5510c8c2881fe35055d80ee99b1ce4124b02670" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

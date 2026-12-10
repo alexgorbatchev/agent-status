@@ -89,6 +89,11 @@ impl Registry {
     }
 }
 
+pub(super) struct Principal {
+    pub id: String,
+    pub revoked: CancellationToken,
+}
+
 impl Receiver {
     /// Loads active token digests so ingest handshakes can be filtered without the database.
     /// Handshakes load lazily when this has not run.
@@ -100,11 +105,11 @@ impl Receiver {
             .await
     }
 
-    /// Returns the revocation signal for a request bearing an active stored token, or `None`.
+    /// Returns the identity and revocation signal of an active stored token.
     pub(super) async fn authenticate_stored(
         &self,
         headers: &HeaderMap,
-    ) -> Result<Option<CancellationToken>, owner::Error> {
+    ) -> Result<Option<Principal>, owner::Error> {
         let Some(secret) = bearer(headers).filter(|secret| plausible(secret)) else {
             return Ok(None);
         };
@@ -124,7 +129,10 @@ impl Receiver {
                 // The database stays authoritative for revocation and records the use.
                 Ok(ingestion
                     .authenticate_token(&secret, wall_time())?
-                    .map(|token| registry.register(&token.id)))
+                    .map(|token| Principal {
+                        revoked: registry.register(&token.id),
+                        id: token.id,
+                    }))
             })
             .await
     }

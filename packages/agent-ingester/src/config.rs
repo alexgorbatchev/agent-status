@@ -24,13 +24,7 @@ impl Paths {
             .join("agent-status/notify.sock")
     }
     pub fn herdr_socket(&self, lookup: &impl Fn(&str) -> Option<String>) -> PathBuf {
-        if let Some(path) = nonempty(lookup, "HERDR_SOCKET_PATH") {
-            return path.into();
-        }
-        nonempty(lookup, "XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.home.clone().unwrap_or_default().join(".config"))
-            .join("herdr/herdr.sock")
+        agent_common::local_focus::LocalFocus::socket_path(self.home.clone(), lookup)
     }
 }
 pub fn nonempty(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {

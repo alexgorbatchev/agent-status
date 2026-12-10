@@ -2,6 +2,7 @@
 
 pub mod cli;
 pub mod config;
+mod focus;
 pub mod git;
 pub mod runtime;
 pub mod shipper;

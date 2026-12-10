@@ -3,7 +3,11 @@ use crate::{
     git::Resolver,
     shipper::{self, Shipper},
 };
-use agent_common::types::{EnvironmentInfo, HarnessType as TelemetryHarness, TelemetryFrame};
+use agent_common::{
+    herdr::Client,
+    local_focus::{LocalFocus, harness_type},
+    types::{EnvironmentInfo, TelemetryFrame},
+};
 use agent_watcher::{Config, Event, Handler};
 use std::{io, sync::Arc};
 use tokio_util::sync::CancellationToken;
@@ -33,13 +37,7 @@ pub async fn telemetry_frame(
         session_id: event.session_id,
         subagent_id: event.subagent_id,
         pid: i64::from(event.pid),
-        harness: match event.harness {
-            agent_watcher::Harness::ClaudeCode => TelemetryHarness::ClaudeCode,
-            agent_watcher::Harness::Pi => TelemetryHarness::Pi,
-            agent_watcher::Harness::Codex => TelemetryHarness::Codex,
-            agent_watcher::Harness::Opencode => TelemetryHarness::Opencode,
-            agent_watcher::Harness::Agy => TelemetryHarness::Agy,
-        },
+        harness: harness_type(event.harness),
         harness_version: event.harness_version,
         project,
         workspace,
@@ -68,7 +66,9 @@ pub async fn run(
         watcher.session_state_path = paths.observer_cache("observer-sessions.json");
     }
     let environment = Arc::new(shipper_config.environment.clone());
-    let shipper = Arc::new(Shipper::new(shipper_config)?);
+    let socket = LocalFocus::socket_path(dirs::home_dir(), |name| std::env::var(name).ok());
+    let local = LocalFocus::new(watcher.clone(), Arc::new(Client::new(socket)));
+    let shipper = Arc::new(Shipper::new(shipper_config)?.with_local_focus(local));
     let resolver = Arc::new(Resolver::default());
     let handler: Handler = Arc::new({
         let shipper = shipper.clone();

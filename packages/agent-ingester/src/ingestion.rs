@@ -3,7 +3,10 @@ use crate::{
     classifier::{Classifier, Config, SummaryJob},
     summarizer::SummaryResult,
 };
-use agent_common::types::*;
+use agent_common::{
+    focus::{self, Presence, Session},
+    types::*,
+};
 use agent_status_store::{read, write};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -40,6 +43,42 @@ pub struct Batch {
     pub events: Vec<TelemetryFrame>,
     pub summaries: Vec<SummaryJob>,
 }
+#[derive(Clone)]
+pub(crate) struct FocusTarget {
+    pub agent_id: String,
+    pub environment: String,
+    pub run_id: String,
+    pub session: Session,
+}
+
+impl FocusTarget {
+    pub fn from_agent(agent: &AgentState) -> Option<Self> {
+        let run = agent.activity.current_run.as_ref()?;
+        let session = Session {
+            session_id: agent.session_id.clone(),
+            harness: agent.harness.clone(),
+            pid: run.pid,
+        };
+        if agent.activity.lifecycle != LifecycleState::Running
+            || run.ended_at.is_some()
+            || !session.valid()
+        {
+            return None;
+        }
+        Some(Self {
+            agent_id: agent.id.clone(),
+            environment: agent.environment.id.clone(),
+            run_id: run.id.clone(),
+            session,
+        })
+    }
+}
+
+pub(crate) struct FocusGrant {
+    pub target: FocusTarget,
+    pub process_started_at: Option<i64>,
+}
+
 pub struct Ingestion {
     db: Connection,
     classifier: Classifier,
@@ -138,6 +177,17 @@ impl Ingestion {
         frames: &[TelemetryFrame],
         clock: i64,
     ) -> Result<Batch> {
+        self.process_frames_from(environment, frames, clock, None)
+            .map(|(batch, _)| batch)
+    }
+
+    pub(crate) fn process_frames_from(
+        &mut self,
+        environment: &str,
+        frames: &[TelemetryFrame],
+        clock: i64,
+        focus_token: Option<&str>,
+    ) -> Result<(Batch, Vec<FocusGrant>)> {
         if environment.is_empty() {
             return Err(Error::Environment);
         }
@@ -172,6 +222,7 @@ impl Ingestion {
                 up_to: read::last_sequence(&tx, environment)?,
                 ..Default::default()
             };
+            let mut grants = BTreeMap::new();
             for frame in frames {
                 if frame.seq <= batch.up_to {
                     continue;
@@ -199,6 +250,24 @@ impl Ingestion {
                 let outcome = self.classifier.process(existing, &frame, &seen, clock);
                 write::save_agent(&tx, &outcome.agent)?;
                 write::record_event(&tx, &frame)?;
+                if let Some(token) = focus_token
+                    && grants.len() < focus::MAX_TARGETS
+                    && frame.subagent_id.is_none()
+                    && let Some(target) = FocusTarget::from_agent(&outcome.agent)
+                    && target.session.pid == frame.pid
+                    && target.session.session_id == frame.session_id
+                    && target.session.harness == frame.harness
+                    && target.agent_id == target.session.agent_id(environment)
+                    && write::bind_focus_token(&tx, &target.agent_id, token)?
+                {
+                    grants.insert(
+                        target.agent_id.clone(),
+                        FocusGrant {
+                            target,
+                            process_started_at: None,
+                        },
+                    );
+                }
                 batch.up_to = frame.seq;
                 batch.updates.push(outcome.agent);
                 batch.events.push(frame);
@@ -206,7 +275,7 @@ impl Ingestion {
             }
             write::save_cursor(&tx, environment, batch.up_to)?;
             tx.commit()?;
-            Ok(batch)
+            Ok((batch, grants.into_values().collect()))
         })();
         if result.is_err() {
             for (id, checkpoint) in checkpoints {
@@ -215,6 +284,40 @@ impl Ingestion {
         }
         result
     }
+    pub(crate) fn accept_focus_presence(
+        &mut self,
+        environment: &str,
+        token: &str,
+        presence: Vec<Presence>,
+        now: i64,
+    ) -> Result<Vec<FocusGrant>> {
+        let tx = self.db.transaction()?;
+        let mut grants = Vec::new();
+        for seen in presence.into_iter().take(focus::MAX_TARGETS) {
+            if !seen.session.valid() || seen.process_started_at <= 0 {
+                continue;
+            }
+            let id = seen.session.agent_id(environment);
+            let agent = match read::agent(&tx, &id, now) {
+                Ok(agent) => agent,
+                Err(agent_status_store::Error::NotFound) => continue,
+                Err(error) => return Err(error.into()),
+            };
+            if let Some(target) = FocusTarget::from_agent(&agent)
+                && target.environment == environment
+                && target.session == seen.session
+                && write::bind_focus_token(&tx, &id, token)?
+            {
+                grants.push(FocusGrant {
+                    target,
+                    process_started_at: Some(seen.process_started_at),
+                });
+            }
+        }
+        tx.commit()?;
+        Ok(grants)
+    }
+
     pub fn change_state(&mut self, id: &str, change: StateChange, now: i64) -> Result<AgentState> {
         let dismiss = change.dismiss_completion == Some(true);
         if change.is_hidden.is_none() && !dismiss {

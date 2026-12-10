@@ -4,7 +4,7 @@ use agent_common::{types::TelemetryFrame, usage};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::HashSet;
 
-pub const VERSION: i64 = 12;
+pub const VERSION: i64 = 13;
 
 pub fn migrate(db: &mut Connection) -> Result<()> {
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -70,6 +70,12 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
                     created_at INTEGER NOT NULL,
                     last_used_at INTEGER,
                     revoked_at INTEGER
+                );",
+            )?,
+            13 => tx.execute_batch(
+                "CREATE TABLE agent_focus_tokens (
+                    agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+                    token_id TEXT NOT NULL REFERENCES ingest_tokens(id)
                 );",
             )?,
             _ => unreachable!("every version in the bounded migration sequence is implemented"),

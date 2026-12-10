@@ -3,7 +3,7 @@ pub mod classifier;
 pub mod cli;
 pub mod config;
 pub mod dispatch;
-pub mod herdr;
+pub use agent_common::herdr;
 pub mod ingestion;
 pub mod notify;
 pub mod owner;

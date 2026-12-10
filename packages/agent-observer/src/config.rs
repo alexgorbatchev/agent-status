@@ -1,6 +1,7 @@
+pub use agent_common::machine::read_machine_id;
+use agent_common::machine::{environment_id, platform_machine_id};
 use agent_common::types::EnvironmentInfo;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// Agent-status paths, resolved independently of the reusable watcher defaults.
@@ -95,7 +96,7 @@ impl Identity {
         } else {
             "fallback-machine"
         };
-        format!("{:x}", Sha256::digest(format!("{machine}:{}", self.uid)))[..16].to_owned()
+        environment_id(machine, &self.uid)
     }
 
     pub fn environment(&self, label: impl Into<String>, now_ms: i64) -> EnvironmentInfo {
@@ -153,51 +154,4 @@ pub fn resolve_label(flag: &str, ai_env: &str, config: Option<&Path>, hostname: 
     } else {
         hostname.into()
     }
-}
-
-pub fn read_machine_id(paths: impl IntoIterator<Item = impl AsRef<Path>>) -> String {
-    paths
-        .into_iter()
-        .filter_map(|p| std::fs::read_to_string(p).ok())
-        .map(|s| s.trim().to_owned())
-        .find(|s| !s.is_empty())
-        .unwrap_or_default()
-}
-
-#[cfg(target_os = "linux")]
-fn platform_machine_id() -> String {
-    read_machine_id(["/etc/machine-id", "/var/lib/dbus/machine-id"])
-}
-
-#[cfg(target_os = "macos")]
-fn platform_machine_id() -> String {
-    use std::process::Command;
-    if let Ok(output) = Command::new("sysctl").args(["-n", "kern.uuid"]).output() {
-        let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if output.status.success() && !id.is_empty() {
-            return id;
-        }
-    }
-    Command::new("ioreg")
-        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .find(|line| line.contains("IOPlatformUUID"))
-                .and_then(|line| {
-                    line.split_once('=')
-                        .map(|(_, value)| value.trim().trim_matches('"').to_owned())
-                })
-        })
-        .unwrap_or_default()
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn platform_machine_id() -> String {
-    hostname::get()
-        .map(|h| h.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }

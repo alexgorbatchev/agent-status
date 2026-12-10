@@ -1,4 +1,5 @@
 //! Authenticated telemetry and internal mutation endpoints.
+mod focus;
 mod http;
 mod tokens;
 mod websocket;
@@ -6,7 +7,7 @@ use crate::{
     dispatch::Dispatcher, herdr, ingestion::Batch, notify::Publisher, owner::Owner,
     summarizer::Summarizer,
 };
-use agent_common::types::ServerEvent;
+use agent_common::{local_focus::LocalFocus, machine, types::ServerEvent};
 use axum::{
     Router,
     extract::DefaultBodyLimit,
@@ -21,7 +22,9 @@ struct Inner {
     publisher: Arc<Publisher>,
     summaries: Dispatcher,
     token: String,
-    herdr: Arc<herdr::Client>,
+    local: LocalFocus,
+    local_environment: Option<String>,
+    focus: Arc<focus::Broker>,
     cancel: CancellationToken,
     connections: TaskTracker,
     tokens: Arc<tokens::Registry>,
@@ -36,13 +39,33 @@ impl Receiver {
         token: String,
         herdr: Arc<herdr::Client>,
     ) -> Self {
+        Self::with_local_focus(
+            owner,
+            publisher,
+            summarizer,
+            token,
+            agent_watcher::Config::default(),
+            herdr,
+        )
+    }
+
+    pub fn with_local_focus(
+        owner: Owner,
+        publisher: Arc<Publisher>,
+        summarizer: Arc<Summarizer>,
+        token: String,
+        watcher: agent_watcher::Config,
+        herdr: Arc<herdr::Client>,
+    ) -> Self {
         let summaries = Dispatcher::new(owner.clone(), summarizer, publisher.clone());
         Self(Arc::new(Inner {
             owner,
             publisher,
             summaries,
             token,
-            herdr,
+            local: LocalFocus::new(watcher, herdr),
+            local_environment: machine::local_environment_id(),
+            focus: Arc::default(),
             cancel: CancellationToken::new(),
             connections: TaskTracker::new(),
             tokens: Arc::default(),

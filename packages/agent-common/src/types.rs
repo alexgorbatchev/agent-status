@@ -206,6 +206,12 @@ pub struct ObserverMessage {
     pub dropped: i64,
     #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "null_vec")]
     pub frames: Vec<TelemetryFrame>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub herdr_focus_v1: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "null_vec")]
+    pub focus_presence: Vec<crate::focus::Presence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus_result: Option<crate::focus::Result>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -218,6 +224,10 @@ pub struct IngesterMessage {
     pub code: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub message: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub herdr_focus_v1: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus_request: Option<crate::focus::Request>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

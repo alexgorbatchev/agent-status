@@ -32,7 +32,20 @@ impl Fixture {
         Self::with_token(config, "fixture-token").await
     }
     async fn with_token(config: Config, token: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        Self::start(
+            tempfile::tempdir().unwrap(),
+            config,
+            token,
+            Default::default(),
+        )
+        .await
+    }
+    async fn start(
+        dir: tempfile::TempDir,
+        config: Config,
+        token: &str,
+        watcher: agent_watcher::Config,
+    ) -> Self {
         let owner =
             Owner::start(Ingestion::open(dir.path().join("data.db"), config).unwrap()).unwrap();
         let publisher = Arc::new(
@@ -41,11 +54,12 @@ impl Fixture {
                 .unwrap(),
         );
         let summary = Arc::new(Summarizer::new(Default::default()).await.unwrap());
-        let receiver = Receiver::new(
+        let receiver = Receiver::with_local_focus(
             owner.clone(),
             publisher.clone(),
             summary,
             token.into(),
+            watcher,
             Arc::new(herdr::Client::new(dir.path().join("herdr.sock"))),
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -80,10 +94,14 @@ impl Fixture {
         Ok(connect_async(request).await?.0)
     }
     async fn shutdown(self) {
+        self.stop().await;
+    }
+    async fn stop(self) -> tempfile::TempDir {
         self.receiver.shutdown().await;
         self.task.await.unwrap();
         self.publisher.shutdown().await.unwrap();
         self.owner.shutdown().await.unwrap();
+        self._dir
     }
 }
 fn frame(seq: i64, event: &str) -> TelemetryFrame {
@@ -405,15 +423,47 @@ async fn failures_never_acknowledge_or_partially_commit_and_http_mutations_are_t
 async fn focus_resolves_real_herdr_rpc_and_distinguishes_service_and_storage_failures() {
     use std::sync::atomic::{AtomicU8, Ordering};
     use tokio::io::AsyncWriteExt;
-    let fixture = Fixture::new(Config::default()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let sessions = root.join("pi/project");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(
+        sessions.join("session.jsonl"),
+        format!("{}\n", json!({"type":"session","id":"session","version":3,"cwd":root,"timestamp":"2026-10-14T20:00:00Z"})),
+    ).unwrap();
+    let watcher = agent_watcher::Config {
+        harnesses: vec![agent_watcher::Harness::Pi],
+        pi_sessions_dir: root.join("pi"),
+        process_snapshot_provider: Arc::new(move |_: &tokio_util::sync::CancellationToken| {
+            use agent_watcher::scanner::{ProcessMeta, ProcessSnapshot};
+            Ok(ProcessSnapshot::from_processes([ProcessMeta {
+                pid: std::process::id() as i32,
+                name: "pi".into(),
+                alive: true,
+                cwd: root.clone(),
+                create_time: 1,
+                ..Default::default()
+            }]))
+        }),
+        ..Default::default()
+    };
+    let fixture = Fixture::start(dir, Config::default(), "fixture-token", watcher).await;
+    let env = agent_common::machine::local_environment_id().unwrap();
+    let local_env = env.clone();
     fixture
         .owner
-        .call(|ingestion| {
+        .call(move |ingestion| {
+            let mut local = frame(1, "turn_start");
+            local.env_id = local_env.clone();
+            local.environment.id = local_env.clone();
             ingestion.process_frames(
-                "env",
-                &[frame(1, "turn_start")],
+                &local_env,
+                &[local],
                 agent_ingester::receiver::wall_time(),
-            )
+            )?;
+            let mut remote = frame(1, "turn_start");
+            remote.agent_id = "lookalike".into();
+            ingestion.process_frames("env", &[remote], agent_ingester::receiver::wall_time())
         })
         .await
         .unwrap();
@@ -461,6 +511,16 @@ async fn focus_resolves_real_herdr_rpc_and_distinguishes_service_and_storage_fai
         unauthorized.json::<Value>().await.unwrap()["error"],
         "unauthorized"
     );
+    assert_eq!(
+        client
+            .post(url.replace("/agent/focus", "/lookalike/focus"))
+            .bearer_auth("fixture-token")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
     let success = client
         .post(&url)
         .bearer_auth("fixture-token")
@@ -474,8 +534,8 @@ async fn focus_resolves_real_herdr_rpc_and_distinguishes_service_and_storage_fai
     );
     for (scenario, status, description) in [
         (1, 404, "no matching"),
-        (2, 500, "locating"),
-        (3, 500, "focusing"),
+        (2, 503, "unavailable"),
+        (3, 502, "unknown"),
     ] {
         mode.store(scenario, Ordering::SeqCst);
         let response = client
@@ -506,16 +566,15 @@ async fn focus_resolves_real_herdr_rpc_and_distinguishes_service_and_storage_fai
     assert_eq!(response.status(), 500);
     fixture
         .owner
-        .call(|ingestion| {
+        .call(move |ingestion| {
             assert!(!read::agent(ingestion.connection(), "agent", 0)?.is_hidden);
             ingestion
                 .connection()
                 .execute_batch("DROP TRIGGER reject_change")?;
-            ingestion.process_frames(
-                "env",
-                &[frame(2, "run_exited")],
-                agent_ingester::receiver::wall_time(),
-            )?;
+            let mut local = frame(2, "run_exited");
+            local.env_id = env.clone();
+            local.environment.id = env.clone();
+            ingestion.process_frames(&env, &[local], agent_ingester::receiver::wall_time())?;
             Ok(())
         })
         .await
@@ -836,5 +895,258 @@ async fn unknown_ingest_secrets_are_rejected_without_waiting_for_the_database_ow
     assert!(unauthorized(refused));
     release.send(()).unwrap();
     occupied.await.unwrap().unwrap();
+    fixture.shutdown().await;
+}
+
+async fn send_json(socket: &mut Socket, value: Value) {
+    socket
+        .send(Message::Text(value.to_string().into()))
+        .await
+        .unwrap();
+}
+
+async fn focus_connection(
+    fixture: &Fixture,
+    credential: &str,
+    environment: &str,
+    since: i64,
+) -> Socket {
+    let mut socket = fixture.socket_with(credential).await.unwrap();
+    send_json(
+        &mut socket,
+        json!({
+            "type":"hello", "envId":environment, "environment":{"id":environment,"platform":"linux"},
+            "herdrFocusV1":true, "since":since
+        }),
+    )
+    .await;
+    assert_eq!(
+        message(&mut socket).await,
+        json!({"type":"herdr_focus_ready","herdrFocusV1":true})
+    );
+    socket
+}
+
+async fn focus_frame(socket: &mut Socket, environment: &str, seq: i64, event: &str, pid: i64) {
+    let mut update = frame(seq, event);
+    update.agent_id = format!("{environment}:pi:session");
+    update.env_id = environment.into();
+    update.environment.id = environment.into();
+    update.pid = pid;
+    send_json(socket, json!({"type":"frames", "frames":[update]})).await;
+    assert_eq!(message(socket).await, json!({"type":"ack","upTo":seq}));
+}
+
+async fn focus_presence(socket: &mut Socket, pid: i64, seq: i64) {
+    send_json(socket, json!({
+        "type":"herdr_focus_presence",
+        "focusPresence":[{"session":{"sessionId":"session","harness":"pi","pid":pid},"processStartedAt":42}]
+    })).await;
+    // Use a replayed telemetry ACK as a barrier without giving the socket fresh evidence.
+    focus_frame(socket, "workstation", seq, "turn_start", pid).await;
+}
+
+async fn issue_focus_credential(fixture: &Fixture) -> (String, String) {
+    let created: Value = reqwest::Client::new()
+        .post(format!("{}/api/v1/internal/tokens", fixture.url))
+        .bearer_auth("fixture-token")
+        .json(&json!({"label":"fixture"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    (
+        created["token"]["id"].as_str().unwrap().into(),
+        created["secret"].as_str().unwrap().into(),
+    )
+}
+
+fn remote_focus(
+    fixture: &Fixture,
+    environment: &str,
+) -> tokio::task::JoinHandle<reqwest::Response> {
+    let url = format!(
+        "{}/api/v1/internal/agents/{environment}:pi:session/focus",
+        fixture.url
+    );
+    tokio::spawn(async move {
+        reqwest::Client::new()
+            .post(url)
+            .bearer_auth("fixture-token")
+            .send()
+            .await
+            .unwrap()
+    })
+}
+
+async fn reply_focused(socket: &mut Socket, request: &Value) {
+    send_json(
+        socket,
+        json!({
+            "type":"herdr_focus_result",
+            "focusResult":{"sequence":request["sequence"],"runId":request["runId"],
+                "outcome":{"status":"focused","paneId":"p","workspaceId":"w","tabId":"t"}}
+        }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn focus_follows_only_committed_current_run_evidence_on_its_authenticated_socket() {
+    let fixture = Fixture::new(Config::default()).await;
+    let (_, credential) = issue_focus_credential(&fixture).await;
+    let (_, other_credential) = issue_focus_credential(&fixture).await;
+    let mut correct = focus_connection(&fixture, &credential, "workstation", 0).await;
+    let mut other = focus_connection(&fixture, &other_credential, "other", 0).await;
+    focus_frame(&mut correct, "workstation", 1, "run_started", 41).await;
+    focus_frame(&mut other, "other", 1, "run_started", 41).await;
+
+    let result = remote_focus(&fixture, "workstation");
+    let request = message(&mut correct).await;
+    assert_eq!(request["type"], "herdr_focus_request");
+    let request = &request["focusRequest"];
+    assert_eq!(
+        request["session"],
+        json!({"sessionId":"session","harness":"pi","pid":41})
+    );
+    assert!(request.get("command").is_none());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(40), other.next())
+            .await
+            .is_err()
+    );
+
+    reply_focused(&mut other, request).await;
+    send_json(&mut correct, json!({
+        "type":"herdr_focus_result",
+        "focusResult":{"sequence":request["sequence"],"runId":"stale","outcome":{"status":"no_target"}}
+    })).await;
+    focus_frame(&mut correct, "workstation", 2, "turn_start", 41).await;
+    assert!(!result.is_finished());
+    reply_focused(&mut correct, request).await;
+    assert_eq!(
+        result.await.unwrap().json::<Value>().await.unwrap(),
+        json!({"ok":true,"paneId":"p","workspaceId":"w","tabId":"t"})
+    );
+
+    // A competing credential cannot gain focus access by reporting a new run.
+    let mut competitor = focus_connection(&fixture, &other_credential, "workstation", 2).await;
+    focus_frame(&mut competitor, "workstation", 3, "run_started", 42).await;
+    assert_eq!(
+        remote_focus(&fixture, "workstation")
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
+    focus_frame(&mut correct, "workstation", 4, "run_started", 43).await;
+    let result = remote_focus(&fixture, "workstation");
+    let new = message(&mut correct).await;
+    assert_ne!(new["focusRequest"]["runId"], request["runId"]);
+    assert_eq!(new["focusRequest"]["session"]["pid"], 43);
+    reply_focused(&mut correct, &new["focusRequest"]).await;
+    assert_eq!(result.await.unwrap().status(), 200);
+
+    let result = remote_focus(&fixture, "workstation");
+    let _ = message(&mut correct).await;
+    let start = std::time::Instant::now();
+    assert_eq!(result.await.unwrap().status(), 504);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    drop(correct);
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn idle_presence_recovers_after_database_restart_and_rotates_only_after_revocation() {
+    let fixture = Fixture::new(Config::default()).await;
+    let (id, credential) = issue_focus_credential(&fixture).await;
+    let (_, successor) = issue_focus_credential(&fixture).await;
+
+    let mut observer = focus_connection(&fixture, &credential, "workstation", 0).await;
+    focus_frame(&mut observer, "workstation", 1, "run_started", 41).await;
+    fixture
+        .owner
+        .call(|ingestion| {
+            // Emulate two idle days and the scheduled event pruning while retaining the run.
+            ingestion
+                .connection()
+                .execute("UPDATE telemetry_events SET timestamp=0", [])?;
+            ingestion.prune(agent_ingester::receiver::wall_time())?;
+            let db = ingestion.connection();
+            assert_eq!(
+                db.query_row("SELECT COUNT(*) FROM telemetry_events", [], |row| row
+                    .get::<_, i64>(0))?,
+                0
+            );
+            Ok(())
+        })
+        .await
+        .unwrap();
+    drop(observer);
+    let directory = fixture.stop().await;
+    let fixture = Fixture::start(
+        directory,
+        Config::default(),
+        "fixture-token",
+        Default::default(),
+    )
+    .await;
+    let mut wrong = focus_connection(&fixture, &successor, "workstation", 1).await;
+    focus_presence(&mut wrong, 41, 1).await;
+    assert_eq!(
+        remote_focus(&fixture, "workstation")
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
+
+    let mut observer = focus_connection(&fixture, &credential, "workstation", 1).await;
+    focus_frame(&mut observer, "workstation", 1, "run_started", 41).await;
+    assert_eq!(
+        remote_focus(&fixture, "workstation")
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
+    focus_presence(&mut observer, 41, 1).await;
+    let mut replacement = focus_connection(&fixture, &credential, "workstation", 1).await;
+    focus_presence(&mut replacement, 41, 1).await;
+    drop(observer);
+    let result = remote_focus(&fixture, "workstation");
+    let request = message(&mut replacement).await;
+    assert_eq!(request["focusRequest"]["processStartedAt"], 42);
+    reply_focused(&mut replacement, &request["focusRequest"]).await;
+    assert_eq!(result.await.unwrap().status(), 200);
+
+    let result = remote_focus(&fixture, "workstation");
+    let _ = message(&mut replacement).await;
+    let revoked = reqwest::Client::new()
+        .delete(format!("{}/api/v1/internal/tokens/{id}", fixture.url))
+        .bearer_auth("fixture-token")
+        .send()
+        .await
+        .unwrap();
+    assert!(revoked.status().is_success());
+    assert_eq!(result.await.unwrap().status(), 502);
+    assert_eq!(
+        remote_focus(&fixture, "workstation")
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
+    drop(wrong);
+    let mut rotated = focus_connection(&fixture, &successor, "workstation", 1).await;
+    focus_presence(&mut rotated, 41, 1).await;
+    let result = remote_focus(&fixture, "workstation");
+    let request = message(&mut rotated).await;
+    reply_focused(&mut rotated, &request["focusRequest"]).await;
+    assert_eq!(result.await.unwrap().status(), 200);
     fixture.shutdown().await;
 }

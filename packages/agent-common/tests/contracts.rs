@@ -1,5 +1,43 @@
-use agent_common::{models, types::*, usage};
+use agent_common::{focus, models, types::*, usage};
 use serde_json::json;
+
+#[test]
+fn terminal_focus_messages_negotiate_without_changing_legacy_wire_shapes() {
+    let hello: ObserverMessage = serde_json::from_value(json!({"type":"hello"})).unwrap();
+    assert!(!hello.herdr_focus_v1);
+    assert!(
+        serde_json::to_value(hello)
+            .unwrap()
+            .get("herdrFocusV1")
+            .is_none()
+    );
+    let request = json!({"type":"herdr_focus_request","focusRequest":{
+        "sequence":1,"runId":"a-run","session":{"sessionId":"a-session","harness":"codex","pid":42},"expiresAt":9000
+    }});
+    let decoded: IngesterMessage = serde_json::from_value(request.clone()).unwrap();
+    let focus_request = decoded.focus_request.as_ref().unwrap();
+    assert_eq!(focus_request.process_started_at, None);
+    assert_eq!(
+        focus_request.session.agent_id("a-machine"),
+        "a-machine:codex:a-session"
+    );
+    assert!(focus_request.session.valid());
+    assert_eq!(serde_json::to_value(decoded).unwrap(), request);
+
+    let mut invalid = focus::Session {
+        session_id: "a".repeat(257),
+        harness: HarnessType::Codex,
+        pid: 42,
+    };
+    assert!(!invalid.valid());
+    invalid.session_id.pop();
+    assert!(invalid.valid());
+    invalid.harness = HarnessType::Unknown("future-harness".into());
+    assert!(!invalid.valid());
+    invalid.pid = i64::from(i32::MAX) + 1;
+    invalid.harness = HarnessType::Codex;
+    assert!(!invalid.valid());
+}
 
 #[test]
 fn antigravity_uses_the_canonical_wire_harness() {
@@ -142,6 +180,7 @@ fn telemetry_and_server_events_preserve_nested_data_and_optional_fields() {
         since: 2,
         dropped: 1,
         frames: vec![frame],
+        ..Default::default()
     };
     assert_eq!(
         serde_json::from_value::<ObserverMessage>(serde_json::to_value(&observer).unwrap())

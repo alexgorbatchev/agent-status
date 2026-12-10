@@ -36,6 +36,23 @@ pub fn save_cursor(tx: &Transaction<'_>, environment: &str, sequence: i64) -> Re
     Ok(())
 }
 
+/// Claims a new focus binding or replaces a revoked credential. A currently active
+/// binding survives reconnects, restarts, and changes to the agent's current run.
+pub fn bind_focus_token(tx: &Transaction<'_>, agent: &str, token: &str) -> Result<bool> {
+    if let Some(active) = read::focus_token(tx, agent)? {
+        return Ok(active == token);
+    }
+    Ok(tx.execute(
+        "INSERT INTO agent_focus_tokens(agent_id,token_id)
+        SELECT ?1,id FROM ingest_tokens WHERE id=?2 AND revoked_at IS NULL
+        ON CONFLICT(agent_id) DO UPDATE SET token_id=excluded.token_id
+        WHERE EXISTS(
+            SELECT 1 FROM ingest_tokens WHERE id=agent_focus_tokens.token_id AND revoked_at IS NOT NULL
+        )",
+        params![agent, token],
+    )? != 0)
+}
+
 pub fn record_event(tx: &Transaction<'_>, frame: &TelemetryFrame) -> Result<i64> {
     tx.execute("INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES(?,?,?,?,?)",
         params![frame.agent_id,frame.subagent_id,frame.event_type,frame.timestamp,serde_json::to_string(&frame.data)?])?;

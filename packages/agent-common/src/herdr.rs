@@ -177,9 +177,30 @@ impl Client {
         cwd: &str,
         harness: &str,
     ) -> Result<PaneInfo, Error> {
+        self.match_pane(cancel, pid, cwd, harness, false).await
+    }
+    pub async fn find_unique_pid_pane(
+        &self,
+        cancel: &CancellationToken,
+        pid: i64,
+    ) -> Result<PaneInfo, Error> {
+        self.match_pane(cancel, pid, "", "", true).await
+    }
+    async fn match_pane(
+        &self,
+        cancel: &CancellationToken,
+        pid: i64,
+        cwd: &str,
+        harness: &str,
+        strict: bool,
+    ) -> Result<PaneInfo, Error> {
         let panes = match self.call(cancel, "pane.list", Value::Null).await? {
             PaneList::Object { panes } | PaneList::Array(panes) => panes,
         };
+        if strict && (pid <= 0 || panes.len() > crate::focus::MAX_TARGETS) {
+            return Err(Error::PaneNotFound);
+        }
+        let mut exact = None;
         let mut fallback = None;
         let clean_cwd = path_clean::clean(cwd);
         let harness = harness.to_lowercase();
@@ -192,7 +213,7 @@ impl Client {
                 .await
             {
                 Ok(value) => value,
-                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(error) if strict || matches!(error, Error::Cancelled) => return Err(error),
                 Err(_) => continue,
             };
             let processes = if result.process_info.foreground_processes.is_empty() {
@@ -206,10 +227,16 @@ impl Client {
                 tab_id: pane.tab_id,
                 title: pane.title,
             };
-            for process in processes {
-                if pid > 0 && process.pid == pid {
+            if pid > 0 && processes.iter().any(|process| process.pid == pid) {
+                if !strict {
                     return Ok(pane);
                 }
+                if exact.replace(pane).is_some() {
+                    return Err(Error::PaneNotFound);
+                }
+                continue;
+            }
+            for process in processes {
                 if fallback.is_none()
                     && !cwd.is_empty()
                     && !process.cwd.is_empty()
@@ -222,7 +249,7 @@ impl Client {
                 }
             }
         }
-        fallback.ok_or(Error::PaneNotFound)
+        exact.or(fallback).ok_or(Error::PaneNotFound)
     }
     pub async fn focus_pane(&self, cancel: &CancellationToken, pane_id: &str) -> Result<(), Error> {
         self.call::<Value>(cancel, "pane.focus", json!({"pane_id":pane_id}))

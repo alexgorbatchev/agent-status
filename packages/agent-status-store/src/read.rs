@@ -132,6 +132,18 @@ fn scan_agent(row: &Row<'_>, now: i64) -> Result<AgentState> {
     })
 }
 
+/// The active credential allowed to receive focus requests for this agent.
+pub fn focus_token(db: &Connection, agent: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT token_id FROM agent_focus_tokens JOIN ingest_tokens ON id=token_id
+        WHERE agent_id=? AND revoked_at IS NULL",
+            [agent],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 pub fn agent(db: &Connection, id: &str, now: i64) -> Result<AgentState> {
     let query = format!("{AGENT_QUERY} WHERE a.id=?");
     let mut statement = db.prepare(&query)?;

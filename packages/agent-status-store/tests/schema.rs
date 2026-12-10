@@ -1,4 +1,4 @@
-use agent_status_store::schema::migrate;
+use agent_status_store::{read::focus_token, schema::migrate, write::bind_focus_token};
 use rusqlite::Connection;
 
 #[test]
@@ -54,13 +54,13 @@ fn version_twelve_adds_ingest_tokens_to_fresh_and_version_eleven_databases() {
         fresh
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        12
+        13
     );
 
     // A version-eleven database is the current schema without the token table.
     let mut db = Connection::open_in_memory().unwrap();
     migrate(&mut db).unwrap();
-    db.execute_batch("DROP TABLE ingest_tokens; PRAGMA user_version=11;
+    db.execute_batch("DROP TABLE agent_focus_tokens; DROP TABLE ingest_tokens; PRAGMA user_version=11;
         INSERT INTO environments VALUES('env','Local','host','linux','user',0,1000);
         INSERT INTO agents(id,session_id,environment_id,harness,project_id,project_name,canonical_root,branch,cwd,first_started_at,updated_at,activity)
         VALUES('agent','session','env','agy','project','project','/repo','main','/repo',1000,1000,'IDLE');").unwrap();
@@ -270,9 +270,66 @@ fn invalid_historical_usage_rolls_back_and_newer_schema_is_rejected() {
         9
     );
     assert!(db.prepare("SELECT * FROM usage_observations").is_err());
-    db.pragma_update(None, "user_version", 13).unwrap();
+    db.pragma_update(None, "user_version", 14).unwrap();
     assert!(matches!(
         migrate(&mut db),
-        Err(agent_status_store::Error::SchemaVersion(13))
+        Err(agent_status_store::Error::SchemaVersion(14))
     ));
+}
+
+#[test]
+fn focus_binding_migration_preserves_existing_and_new_telemetry_on_rollback() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.pragma_update(None, "foreign_keys", true).unwrap();
+    migrate(&mut db).unwrap();
+    db.execute_batch("DROP TABLE IF EXISTS agent_focus_tokens; PRAGMA user_version=12;
+        INSERT INTO environments VALUES('env','Local','host','linux','user',0,1000);
+        INSERT INTO agents(id,session_id,environment_id,harness,project_id,project_name,canonical_root,branch,cwd,first_started_at,updated_at,activity)
+        VALUES('agent','session','env','codex','project','project','/repo','main','/repo',1000,1000,'IDLE');
+        INSERT INTO ingest_tokens(id,label,token_hash,created_at) VALUES('a','one',x'00',1),('b','two',x'01',2);
+        INSERT INTO telemetry_events(agent_id,event_type,timestamp,data_json) VALUES('agent','event',1,'{}');")
+        .unwrap();
+    migrate(&mut db).unwrap();
+    assert!(table_exists(&db, "agent_focus_tokens"));
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM agent_focus_tokens", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    {
+        let tx = db.transaction().unwrap();
+        assert!(focus_token(&tx, "agent").unwrap().is_none());
+        assert!(!bind_focus_token(&tx, "agent", "missing").unwrap());
+        assert!(bind_focus_token(&tx, "agent", "a").unwrap());
+        assert!(bind_focus_token(&tx, "agent", "a").unwrap());
+        assert!(!bind_focus_token(&tx, "agent", "b").unwrap());
+        assert_eq!(focus_token(&tx, "agent").unwrap().as_deref(), Some("a"));
+        tx.execute("UPDATE ingest_tokens SET revoked_at=3 WHERE id='a'", [])
+            .unwrap();
+        assert!(focus_token(&tx, "agent").unwrap().is_none());
+        assert!(!bind_focus_token(&tx, "agent", "a").unwrap());
+        assert!(bind_focus_token(&tx, "agent", "b").unwrap());
+        tx.commit().unwrap();
+    }
+    assert_eq!(focus_token(&db, "agent").unwrap().as_deref(), Some("b"));
+    db.execute_batch("INSERT INTO telemetry_events(agent_id,event_type,timestamp,data_json) VALUES('agent','event',2,'{}');
+        BEGIN IMMEDIATE; DROP TABLE agent_focus_tokens; PRAGMA user_version=12; COMMIT;").unwrap();
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM telemetry_events", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert!(
+        db.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query([])
+            .unwrap()
+            .next()
+            .unwrap()
+            .is_none()
+    );
+    migrate(&mut db).unwrap();
+    assert!(table_exists(&db, "agent_focus_tokens"));
 }

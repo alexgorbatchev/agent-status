@@ -1,5 +1,10 @@
 //! Bounded, acknowledged telemetry delivery. Transcripts remain the durable queue.
-use agent_common::types::{EnvironmentInfo, IngesterMessage, ObserverMessage, TelemetryFrame};
+use crate::focus;
+use agent_common::{
+    focus::MAX_MESSAGE_BYTES,
+    local_focus::LocalFocus,
+    types::{EnvironmentInfo, IngesterMessage, ObserverMessage, TelemetryFrame},
+};
 use agent_watcher::Acknowledgement;
 use backoff::{ExponentialBackoff, ExponentialBackoffBuilder, backoff::Backoff};
 use futures_util::{SinkExt, StreamExt};
@@ -99,6 +104,7 @@ struct State {
 
 pub struct Shipper {
     config: Config,
+    local_focus: Option<LocalFocus>,
     state: Mutex<State>,
     capacity: Arc<Semaphore>,
     incoming: Notify,
@@ -135,11 +141,17 @@ impl Shipper {
         Ok(Self {
             capacity: Arc::new(Semaphore::new(config.buffer_size)),
             config,
+            local_focus: None,
             state: Mutex::new(State::default()),
             incoming: Notify::new(),
             stop: CancellationToken::new(),
             running: AtomicBool::new(false),
         })
+    }
+
+    pub(crate) fn with_local_focus(mut self, local_focus: LocalFocus) -> Self {
+        self.local_focus = Some(local_focus);
+        self
     }
 
     pub async fn enqueue(
@@ -271,6 +283,7 @@ impl Shipper {
             backoff.reset();
         }
         let mut sent_up_to = 0;
+        let mut focus = focus::Connection::new(self.local_focus.as_ref(), cancel);
         loop {
             let next = self
                 .state
@@ -290,17 +303,23 @@ impl Shipper {
                 _ = self.stop.cancelled() => return Err(Error::Stopped),
                 message = socket.next() => match message {
                     Some(Ok(Message::Text(text))) => {
-                        if let Ok(ack) = serde_json::from_str::<IngesterMessage>(&text)
-                            && ack.kind == "ack" {
-                                if ack.up_to > sent_up_to { return Err(Error::InvalidAcknowledgement); }
+                        if text.len() <= MAX_MESSAGE_BYTES
+                            && let Ok(message) = serde_json::from_str::<IngesterMessage>(&text)
+                        {
+                            if message.kind == "ack" {
+                                if message.up_to > sent_up_to { return Err(Error::InvalidAcknowledgement); }
                                 if !healthy { backoff.reset(); healthy = true; }
-                                self.acknowledge(ack.up_to)?;
+                                self.acknowledge(message.up_to)?;
+                            } else if let Some(response) = focus.receive(message) {
+                                self.send(cancel, &mut socket, serde_json::to_string(&response)?).await?;
+                            }
                         }
                     },
                     Some(Ok(Message::Close(_))) | None => return Err(tungstenite::Error::ConnectionClosed.into()),
                     Some(Err(error)) => return Err(error.into()),
                     Some(Ok(_)) => {},
                 },
+                response = focus.next() => self.send(cancel, &mut socket, serde_json::to_string(&response)?).await?,
                 _ = &mut healthy_at, if !healthy => { backoff.reset(); healthy = true; },
                 _ = heartbeat.tick() => self.send(cancel, &mut socket, self.hello(true)?).await?,
                 _ = self.incoming.notified() => {},
@@ -329,6 +348,7 @@ impl Shipper {
             env_id: environment.id.clone(),
             environment: Some(environment),
             since,
+            herdr_focus_v1: !heartbeat && self.local_focus.is_some(),
             ..Default::default()
         })?)
     }
