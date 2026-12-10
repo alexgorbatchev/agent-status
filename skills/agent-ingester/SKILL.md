@@ -88,10 +88,14 @@ Internal HTTP routes use the configured operator token only. PATCH
 `dismissCompletion=true`, or both.
 Successful mutations return the updated agent and publish its notification.
 Malformed/empty changes return 400; missing agents 404; database failures 500.
-POST .../{id}/focus invokes Herdr. It returns ok, paneId, workspaceId, tabId on
-success; 404 for missing agent/pane, 409 for an exited agent, 503 for unavailable
-Herdr, and 500 for lookup/focus/database failures. /healthz returns ok plus newline
-without authentication, for all HTTP methods.
+POST `…/{id}/focus` focuses a running agent's Herdr pane. For a remote agent,
+the request uses the current observer connection authenticated by that agent's
+reporting credential. Focus requires v0.1.2 or later on both sides. A same-machine
+agent can use the ingester's local Herdr socket after a local session check.
+Success returns `ok`, `paneId`, `workspaceId`, and `tabId`. Missing agents or
+panes return 404, exited agents return 409, and unavailable or busy focus returns
+503. A 502 or 504 means the effect is unknown. Lookup failures return 500.
+`/healthz` returns `ok` plus newline without authentication for all HTTP methods.
 
 Manage ingest tokens with the operator token. These routes always require a
 nonempty operator token: a missing, wrong, or unconfigured token returns 401
@@ -123,11 +127,11 @@ or deterministic fallback. Summaries are debounced for 10s, serial per agent,
 parallel across agents, with ten pending latest contexts. Rate-limited activity
 uses a fixed local description. Context is bounded and recursively scrubbed.
 
-HERDR_SOCKET_PATH selects Herdr's socket; otherwise use
-XDG_CONFIG_HOME/herdr/herdr.sock, then ~/.config/herdr/herdr.sock. Pane matching
-prefers exact positive PID, then cleaned cwd plus harness name. macOS optionally
-activates HERDR_TERMINAL_APP or TERM_PROGRAM after successful focus. Activation
-is best effort and has no native macOS runtime verification in this Linux build.
+`HERDR_SOCKET_PATH` selects the local socket, defaulting to
+`$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`. The observer
+uses this setting on its own machine and requires a unique pane with the live
+session PID. Same-machine ingester focus can also match the verified local
+session's working directory and harness.
 
 AGENT_STATUS_LOG_TO_DISK=false, 0, no, or off disables disk output. AGENT_STATUS_LOG_FILE sets
 an exact filename; AGENT_STATUS_LOG_DIR selects a directory. Default directory is

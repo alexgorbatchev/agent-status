@@ -92,6 +92,11 @@ seconds of connection health. Heartbeats run every ten seconds. Restart replays
 transcripts from persisted checkpoints; unacknowledged in-memory queue entries
 are recovered from source storage rather than a separate queue file.
 
+Dashboard terminal focus requires v0.1.2 or later on the observer and ingester.
+Run the observer as the Herdr user. Set `HERDR_SOCKET_PATH` only when the socket
+differs from `$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`.
+Focus selects a unique pane for the live local session's PID.
+
 Git on PATH resolves local origin, branch, worktree, and relative path; it never
 contacts a Git remote. Cached metadata expires after 30s. Normalized SSH and HTTPS
 origins identify one project. Projects without an origin use the canonical local
@@ -112,10 +117,9 @@ and continues on stderr; recorded write/flush errors make shutdown fail.
 
 ## `agent-observer skill`
 
-Print the Skills CLI installation command and skill URL, with identical bytes
-in both output modes. Accept zero arguments and command-specific flags. This
-local Rust checkout is unpublished; install from its skills directory until the
-source repository contains the matching operational reference.
+Print the Skills CLI installation command and the published skill URL, with
+identical bytes in both output modes. Use `agent-observer skill install <dir>`
+to fetch the published bundle directly.
 
 ## `agent-observer completion`
 
