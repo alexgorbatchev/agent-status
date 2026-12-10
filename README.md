@@ -32,6 +32,8 @@ Cargo pins the external `agent-parser`, `agent-watcher`, and `cli-command-kit` G
 
 # Installation
 
+Download `agent-observer` for Linux x86-64, Linux ARM64, or Apple silicon from [GitHub Releases](https://github.com/alexgorbatchev/agent-status/releases). The same release provides `agent-ingester` and `agent-server` for Linux x86-64. Linux binaries target glibc 2.35 or newer. Each archive contains the executable and its license, and the release provides SHA-256 checksums.
+
 Build an executable with `just debug build`, `just observer build`, `just ingester build`, or `just server build`. Each recipe copies its optimized executable into that package's `bin/` directory. The Cargo packages declare their required Rust versions. Install dashboard dependencies with `just ui setup` and build the bundle with `just ui build`.
 
 # Quick Start

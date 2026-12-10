@@ -1,0 +1,149 @@
+name: Release
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: &platforms
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            platform: linux_amd64
+            packages: agent-observer agent-ingester agent-server
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            platform: linux_arm64
+            packages: agent-observer
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            platform: darwin_arm64
+            packages: agent-observer
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.0'
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      PACKAGES: ${{ matrix.packages }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Build, exercise, and archive binaries
+        shell: bash
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          metadata="$(cargo metadata --locked --no-deps --format-version 1)"
+          build_args=()
+          for package in "${packages[@]}"; do
+            version="$(jq -er --arg name "$package" '.packages[] | select(.name == $name).version' <<< "$metadata")"
+            if [[ "$GITHUB_REF_TYPE" = tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+              printf 'Tag %s does not match %s version %s\n' "$GITHUB_REF_NAME" "$package" "$version" >&2
+              exit 1
+            fi
+            build_args+=(--package "$package")
+          done
+          cargo build --locked --release --target "$TARGET" "${build_args[@]}"
+          mkdir -p dist
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          install -m 644 LICENSE "$stage/LICENSE"
+          for package in "${packages[@]}"; do
+            version="$(jq -er --arg name "$package" '.packages[] | select(.name == $name).version' <<< "$metadata")"
+            archive="${package}_${version}_${PLATFORM}.tar.gz"
+            install -m 755 "target/$TARGET/release/$package" "$stage/$package"
+            output="$("$stage/$package" --version)"
+            test "$output" = "$version"
+            tar -czf "dist/$archive" -C "$stage" "$package" LICENSE
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          archives=(
+            "agent-observer_${version}_linux_amd64.tar.gz"
+            "agent-observer_${version}_linux_arm64.tar.gz"
+            "agent-observer_${version}_darwin_arm64.tar.gz"
+            "agent-ingester_${version}_linux_amd64.tar.gz"
+            "agent-server_${version}_linux_amd64.tar.gz"
+          )
+          sha256sum "${archives[@]}" > checksums.txt
+          gh release create "$GITHUB_REF_NAME" "${archives[@]}" checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-from-tag
+
+  verify-downloads:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *platforms
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      PACKAGES: ${{ matrix.packages }}
+    steps:
+      - name: Download and run the published binaries
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          cd "$stage"
+          curl --fail --silent --show-error --location --retry 3 -O "$base/checksums.txt"
+          read -ra packages <<< "$PACKAGES"
+          for package in "${packages[@]}"; do
+            archive="${package}_${version}_${PLATFORM}.tar.gz"
+            curl --fail --silent --show-error --location --retry 3 -O "$base/$archive"
+            awk -v archive="$archive" '$2 == archive' checksums.txt | shasum -a 256 --check
+            tar -xzf "$archive"
+            test -s LICENSE
+            output="$(./"$package" --version)"
+            test "$output" = "$version"
+          done
