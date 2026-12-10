@@ -24,7 +24,7 @@ Serve read-only Agent Status queries and forward explicit mutations to the inges
 - Register event subscriptions before reading snapshots. Notification reconciliation can repeat updates because the source wire protocol has no sequence barrier.
 - Keep global state-update overflow disconnects distinct from lossy log/live-tail overflow. Shared frames retain their original contents.
 - Own and join HTTP connections, upgraded sockets, notification reconnects, and SQLite work. Streams have no REST deadline. Preserve the 10-second HTTP header, 15-second REST, 5-second proxy and shutdown deadlines.
-- All mutations, including token create and revoke, share one forwarder. A nonempty ingester token is always the forwarded credential; otherwise the server token, otherwise the incoming Authorization header.
+- All mutations, including token create and revoke, share one forwarder. A nonempty ingester token is always the forwarded credential; otherwise the server token, otherwise the incoming Authorization header. Token routes always respond with `Cache-Control: no-store`.
 - Mutable forwarding gets one transport attempt and no redirects. Preserve JSON bytes, encode an ID once as a path component, and buffer responses before exposing a successful status.
 - Keep strict CSV flag parsing. Reject malformed quoting and extra records; size bounds follow the supplied argv value rather than document-size presets.
 - Print errors once on stderr without usage. Preserve offline metadata output, raw version bytes, agent-mode help alerts, and shared home-path folding.

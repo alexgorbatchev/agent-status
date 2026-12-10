@@ -375,6 +375,14 @@ pub fn ingest_token(db: &Connection, id: &str) -> Result<IngestToken> {
         .ok_or(Error::TokenNotFound)
 }
 
+/// Digest and ID of every non-revoked token, for callers that pre-filter presented secrets.
+pub fn active_ingest_token_digests(db: &Connection) -> Result<Vec<([u8; 32], String)>> {
+    Ok(db
+        .prepare("SELECT token_hash,id FROM ingest_tokens WHERE revoked_at IS NULL")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 /// Finds the non-revoked token whose stored digest matches `secret`.
 pub fn active_ingest_token(db: &Connection, secret: &str) -> Result<Option<IngestToken>> {
     Ok(db

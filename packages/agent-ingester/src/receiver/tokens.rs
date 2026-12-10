@@ -1,12 +1,16 @@
 //! Per-machine ingest token management and the live connections each token authenticated.
 use super::{http::json_error, *};
-use crate::{ingestion, owner};
-use agent_status_store::read;
+use crate::{
+    ingestion::{self, Ingestion},
+    owner,
+};
+use agent_status_store::{read, token_hash};
 use axum::{
     Json,
     body::Bytes,
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Path, Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::Next,
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -14,36 +18,88 @@ use serde::Deserialize;
 use serde_json::json;
 use std::{
     collections::HashMap,
-    sync::{Mutex, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
 
 const PREFIX: &str = "ast_";
 /// `ast_` followed by unpadded base64url of 32 bytes.
 const SECRET_LEN: usize = PREFIX.len() + 43;
 
-/// Cancellation roots for open ingest connections, keyed by the stored token they authenticated with.
-/// Registration and revocation both run on the database owner thread, so a connection
-/// authenticated before a revocation commit is always registered before it is cancelled.
+type Digest = [u8; 32];
+
 #[derive(Default)]
-pub(super) struct Sessions(Mutex<HashMap<String, CancellationToken>>);
-impl Sessions {
-    fn register(&self, id: &str) -> CancellationToken {
-        let mut sessions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        sessions.entry(id.to_owned()).or_default().child_token()
+struct TokenState {
+    /// Active token digests mapped to their IDs; `None` until loaded from the database.
+    active: Option<HashMap<Digest, String>>,
+    /// Cancellation roots for open ingest connections, keyed by the token they authenticated with.
+    sessions: HashMap<String, CancellationToken>,
+}
+
+/// In-memory token state. Every mutation (load, create, revoke, connection registration)
+/// runs on the database owner thread, in the same order as the commits it mirrors, so:
+/// - a connection authenticated before a revocation commit is registered before it is cancelled;
+/// - the active set never admits a token after its revocation commits.
+///
+/// Handshakes read the set without the owner thread, so unknown secrets cost no database work.
+#[derive(Default)]
+pub(super) struct Registry(Mutex<TokenState>);
+impl Registry {
+    fn lock(&self) -> MutexGuard<'_, TokenState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
-    fn revoke(&self, id: &str) {
-        let removed = self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(id);
-        if let Some(cancel) = removed {
+    /// `None` until loaded; otherwise whether `digest` belongs to an active token.
+    fn known(&self, digest: &Digest) -> Option<bool> {
+        self.lock()
+            .active
+            .as_ref()
+            .map(|active| active.contains_key(digest))
+    }
+    /// Owner thread only.
+    fn ensure_loaded(&self, ingestion: &Ingestion) -> ingestion::Result<()> {
+        // Only the owner thread writes the set, so the query can run without holding the lock.
+        if self.lock().active.is_none() {
+            let active = read::active_ingest_token_digests(ingestion.connection())?;
+            self.lock().active = Some(active.into_iter().collect());
+        }
+        Ok(())
+    }
+    /// Owner thread only, after the creation commits.
+    fn created(&self, digest: Digest, id: &str) {
+        if let Some(active) = &mut self.lock().active {
+            active.insert(digest, id.to_owned());
+        }
+    }
+    /// Owner thread only, after the revocation commits.
+    fn revoked(&self, id: &str) {
+        let mut state = self.lock();
+        if let Some(active) = &mut state.active {
+            active.retain(|_, active_id| active_id != id);
+        }
+        if let Some(cancel) = state.sessions.remove(id) {
             cancel.cancel();
         }
+    }
+    /// Owner thread only.
+    fn register(&self, id: &str) -> CancellationToken {
+        self.lock()
+            .sessions
+            .entry(id.to_owned())
+            .or_default()
+            .child_token()
     }
 }
 
 impl Receiver {
+    /// Loads active token digests so ingest handshakes can be filtered without the database.
+    /// Handshakes load lazily when this has not run.
+    pub async fn load_tokens(&self) -> Result<(), owner::Error> {
+        let registry = self.0.tokens.clone();
+        self.0
+            .owner
+            .call(move |ingestion| registry.ensure_loaded(ingestion))
+            .await
+    }
+
     /// Returns the revocation signal for a request bearing an active stored token, or `None`.
     pub(super) async fn authenticate_stored(
         &self,
@@ -52,14 +108,23 @@ impl Receiver {
         let Some(secret) = bearer(headers).filter(|secret| plausible(secret)) else {
             return Ok(None);
         };
+        let digest = token_hash(secret);
+        if self.0.tokens.known(&digest) == Some(false) {
+            return Ok(None);
+        }
         let secret = secret.to_owned();
-        let sessions = self.0.sessions.clone();
+        let registry = self.0.tokens.clone();
         self.0
             .owner
             .call(move |ingestion| {
+                registry.ensure_loaded(ingestion)?;
+                if registry.known(&digest) != Some(true) {
+                    return Ok(None);
+                }
+                // The database stays authoritative for revocation and records the use.
                 Ok(ingestion
                     .authenticate_token(&secret, wall_time())?
-                    .map(|token| sessions.register(&token.id)))
+                    .map(|token| registry.register(&token.id)))
             })
             .await
     }
@@ -77,6 +142,26 @@ fn random<const N: usize>() -> Result<[u8; N], getrandom::Error> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes)?;
     Ok(bytes)
+}
+
+/// Token management always requires the operator token, even when it is configured empty.
+pub(super) async fn authorize(
+    State(receiver): State<Receiver>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if receiver.0.token.is_empty() || !authorized(request.headers(), &receiver.0.token) {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    next.run(request).await
+}
+
+/// Token responses can carry a one-time secret; no cache may retain them.
+pub(super) async fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 pub(super) async fn list(State(receiver): State<Receiver>) -> Response {
@@ -117,10 +202,15 @@ pub(super) async fn create(State(receiver): State<Receiver>, body: Bytes) -> Res
         }
     };
     let stored = secret.clone();
+    let registry = receiver.0.tokens.clone();
     match receiver
         .0
         .owner
-        .call(move |ingestion| ingestion.create_token(&id, &label, &stored, wall_time()))
+        .call(move |ingestion| {
+            let token = ingestion.create_token(&id, &label, &stored, wall_time())?;
+            registry.created(token_hash(&stored), &token.id);
+            Ok(token)
+        })
         .await
     {
         Ok(token) => (
@@ -133,13 +223,13 @@ pub(super) async fn create(State(receiver): State<Receiver>, body: Bytes) -> Res
 }
 
 pub(super) async fn revoke(State(receiver): State<Receiver>, Path(id): Path<String>) -> Response {
-    let sessions = receiver.0.sessions.clone();
+    let registry = receiver.0.tokens.clone();
     match receiver
         .0
         .owner
         .call(move |ingestion| {
             let token = ingestion.revoke_token(&id, wall_time())?;
-            sessions.revoke(&id);
+            registry.revoked(&id);
             Ok(token)
         })
         .await

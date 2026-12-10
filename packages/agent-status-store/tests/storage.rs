@@ -570,6 +570,15 @@ fn ingest_tokens_store_digests_order_revoke_idempotently_and_survive_pruning() {
         None
     );
     assert_eq!(read::ingest_tokens(&reader).unwrap().len(), 3);
+    let mut active = read::active_ingest_token_digests(&reader).unwrap();
+    active.sort_by(|left, right| left.1.cmp(&right.1));
+    assert_eq!(
+        active,
+        [
+            (agent_status_store::token_hash("ast_first"), "b".to_owned()),
+            (agent_status_store::token_hash("ast_third"), "c".to_owned()),
+        ]
+    );
     assert!(matches!(
         read::ingest_token(&reader, "missing"),
         Err(agent_status_store::Error::TokenNotFound)

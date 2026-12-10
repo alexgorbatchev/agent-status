@@ -60,7 +60,7 @@ fn main() -> agent_status_store::Result<()> {
 | `read::{status, last_sequence}` | Snapshot fleet totals and persisted delivery progress |
 | `read::{events, distinct_subagents, usage}` | Paginated history and durable usage summaries |
 | `write::{create_ingest_token, revoke_ingest_token, touch_ingest_token}` | Ingest token creation (digest only), idempotent revocation, and last-use updates |
-| `read::{ingest_tokens, ingest_token, active_ingest_token}` | Token metadata, newest first, and active-secret lookup |
+| `read::{ingest_tokens, ingest_token, active_ingest_token, active_ingest_token_digests}` | Token metadata, newest first, active-secret lookup, and active digests for in-memory filtering |
 | `token_hash(secret)` | SHA-256 digest stored for an ingest token |
 
 Event pagination is descending by event ID, uses an exclusive `before` cursor, defaults to 100 rows, and caps requests at 1,000 rows. Returned frames carry event IDs in `seq` and current agent metadata. Empty subagent filters select all events. Missing agents return `Error::NotFound` and missing ingest tokens `Error::TokenNotFound`; event queries with no matching rows return an empty vector. Revoking an already revoked token keeps its original `revoked_at`.

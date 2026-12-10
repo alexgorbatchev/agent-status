@@ -16,7 +16,8 @@ status: current
 
 - Keep schema and database primitives in agent-status-store. Keep classifier transitions independent of transport and wall-clock acquisition.
 - Commit agent state, raw telemetry, usage, environment heartbeat, and sequence cursor in one transaction before sending an ACK. Restore classifier context on transaction failure; failed batches emit neither ACK nor state notifications.
-- Stored ingest tokens authenticate `/ws/ingest` only; internal routes accept only the operator token. Register a token's connections and revoke them on the owner thread so revocation always closes connections it authenticated.
+- Stored ingest tokens authenticate `/ws/ingest` only; internal routes accept only the operator token, and token management also rejects an empty operator token. Token responses send `Cache-Control: no-store`.
+- Refuse unknown ingest secrets from the in-memory active-digest set without owner-thread work. Load the set and apply creations, revocations, and connection registration on the owner thread in commit order; the database lookup stays authoritative, so revocation always closes connections it authenticated and admits no new ones.
 - Bind a WebSocket connection to its first environment identity. Preserve replay deduplication and observer generation semantics.
 - Read fresh rows for summaries, timers, reconciliation, and HTTP mutations. Apply all background updates atomically. Reject summaries from an old context generation or run.
 - Keep completion sticky until acknowledged, dismissed, or replaced by a new root turn. Attention states outrank BUSY; terminal/error events clear in-flight state.

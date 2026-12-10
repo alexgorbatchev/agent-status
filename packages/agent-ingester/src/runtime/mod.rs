@@ -82,6 +82,11 @@ impl Daemon {
             options.token,
             Arc::new(herdr::Client::new(options.herdr_socket)),
         );
+        if let Err(error) = receiver.load_tokens().await {
+            let _ = publisher.shutdown().await;
+            owner.shutdown().await?;
+            return Err(error.into());
+        }
         tracing::info!(addr=%address,db=%options.database.display(),notifySock=%options.notify_socket.display(),"server_starting");
         Ok(Self {
             listener,

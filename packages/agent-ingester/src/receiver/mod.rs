@@ -24,7 +24,7 @@ struct Inner {
     herdr: Arc<herdr::Client>,
     cancel: CancellationToken,
     connections: TaskTracker,
-    sessions: Arc<tokens::Sessions>,
+    tokens: Arc<tokens::Registry>,
 }
 #[derive(Clone)]
 pub struct Receiver(Arc<Inner>);
@@ -45,13 +45,18 @@ impl Receiver {
             herdr,
             cancel: CancellationToken::new(),
             connections: TaskTracker::new(),
-            sessions: Arc::default(),
+            tokens: Arc::default(),
         }))
     }
     pub fn router(&self) -> Router {
         let internal = Router::new()
             .route("/api/v1/internal/agents/{id}", patch(http::change))
             .route("/api/v1/internal/agents/{id}/focus", post(http::focus))
+            .route_layer(middleware::from_fn_with_state(
+                self.clone(),
+                http::authorize,
+            ));
+        let token_routes = Router::new()
             .route(
                 "/api/v1/internal/tokens",
                 get(tokens::list).post(tokens::create),
@@ -59,9 +64,11 @@ impl Receiver {
             .route("/api/v1/internal/tokens/{id}", delete(tokens::revoke))
             .route_layer(middleware::from_fn_with_state(
                 self.clone(),
-                http::authorize,
-            ));
+                tokens::authorize,
+            ))
+            .route_layer(middleware::map_response(tokens::no_store));
         internal
+            .merge(token_routes)
             .route("/ws/ingest", any(websocket::upgrade))
             .route("/healthz", any(|| async { "ok\n" }))
             .layer(DefaultBodyLimit::disable())

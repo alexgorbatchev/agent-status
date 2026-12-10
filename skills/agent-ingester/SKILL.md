@@ -50,8 +50,9 @@ loading daemon configuration or opening files or network listeners.
 Supply nonnegative durations with ns, us, µs, μs, ms, s, m, h, fractions, or
 compound values such as 1h30m. Bare 0 means zero grace. Invalid environment
 duration falls back to 5s and logs an error; invalid explicit values fail offline.
-An empty explicit token disables internal HTTP authentication; WebSocket ingest
-still requires an Authorization header with the Bearer prefix.
+An empty explicit token disables authentication for the internal agent
+controls only; token management then always returns 401. WebSocket ingest still
+requires an Authorization header with the Bearer prefix.
 
 ### Ingest tokens
 
@@ -59,8 +60,11 @@ still requires an Authorization header with the Bearer prefix.
 operator token (constant-time comparison) or is a non-revoked per-machine
 ingest token. Ingest tokens are `ast_` plus 43 characters of unpadded base64url
 encoding 32 random bytes from the operating system. Only their SHA-256 digests
-are stored. A successful ingest-token handshake records `lastUsedAt`. Anything
-else returns 401 `Unauthorized`; a storage failure during the lookup returns 503.
+are stored. The daemon keeps the active digests in memory, loaded at startup
+and updated in commit order by creation and revocation, so an unknown secret
+is refused without database work. A successful ingest-token handshake records
+`lastUsedAt`. Anything else returns 401 `Unauthorized`; a storage failure during
+the lookup of a known token returns 503.
 Ingest tokens never authorize internal HTTP routes, and telemetry pruning never
 removes them.
 
@@ -89,7 +93,10 @@ success; 404 for missing agent/pane, 409 for an exited agent, 503 for unavailabl
 Herdr, and 500 for lookup/focus/database failures. /healthz returns ok plus newline
 without authentication, for all HTTP methods.
 
-Manage ingest tokens through the same internal authentication. Token JSON has
+Manage ingest tokens with the operator token. These routes always require a
+nonempty operator token: a missing, wrong, or unconfigured token returns 401
+`{"error":"unauthorized"}`. Every token-route response, including errors,
+carries `Cache-Control: no-store`. Token JSON has
 `id` (16 hex characters), `label`, `createdAt`, `lastUsedAt`, and `revokedAt`
 (epoch milliseconds, null when unset).
 

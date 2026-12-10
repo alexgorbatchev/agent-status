@@ -474,6 +474,15 @@ async fn token_mutations_forward_unchanged_with_the_dedicated_ingester_credentia
             .await
             .unwrap();
         assert_eq!(response.status().as_u16(), status, "{path}");
+        // The upstream fixture sends no Cache-Control; token responses still must not be cached.
+        assert_eq!(
+            response
+                .headers()
+                .get("cache-control")
+                .map(|value| value.to_str().unwrap()),
+            path.starts_with("/api/v1/tokens").then_some("no-store"),
+            "{path}"
+        );
         assert_eq!(
             response.into_body().collect().await.unwrap().to_bytes(),
             response_body

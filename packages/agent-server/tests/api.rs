@@ -455,6 +455,7 @@ async fn token_list_reads_stored_metadata_newest_first_without_secrets() {
         .request("GET", "/api/v1/tokens", Some("Bearer configured"), "")
         .await;
     assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["cache-control"], "no-store");
     let body = json_body(response).await;
     assert_eq!(
         body,

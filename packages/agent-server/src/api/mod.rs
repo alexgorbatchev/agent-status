@@ -100,9 +100,14 @@ impl Api {
             .route("/api/v1/agents/{id}/focus", post(proxy::focus))
             .route(
                 "/api/v1/tokens",
-                get(queries::tokens).post(proxy::create_token),
+                get(queries::tokens)
+                    .post(proxy::create_token)
+                    .layer(middleware::map_response(no_store)),
             )
-            .route("/api/v1/tokens/{id}", delete(proxy::revoke_token))
+            .route(
+                "/api/v1/tokens/{id}",
+                delete(proxy::revoke_token).layer(middleware::map_response(no_store)),
+            )
             // Preserve the source mutation contract, which reads the entire JSON body.
             .layer(DefaultBodyLimit::disable())
             .layer(TimeoutLayer::with_status_code(
@@ -151,6 +156,14 @@ impl Api {
         self.state.tasks.close();
         self.state.tasks.wait().await;
     }
+}
+
+/// Token responses can carry a one-time secret; no cache may retain them, whatever the ingester sent.
+async fn no_store(mut response: axum::response::Response) -> axum::response::Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 fn error(status: StatusCode, message: &str) -> axum::response::Response {

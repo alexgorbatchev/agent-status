@@ -29,6 +29,9 @@ struct Fixture {
 }
 impl Fixture {
     async fn new(config: Config) -> Self {
+        Self::with_token(config, "fixture-token").await
+    }
+    async fn with_token(config: Config, token: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let owner =
             Owner::start(Ingestion::open(dir.path().join("data.db"), config).unwrap()).unwrap();
@@ -42,7 +45,7 @@ impl Fixture {
             owner.clone(),
             publisher.clone(),
             summary,
-            "fixture-token".into(),
+            token.into(),
             Arc::new(herdr::Client::new(dir.path().join("herdr.sock"))),
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -559,11 +562,18 @@ async fn token_routes_require_the_operator_token_and_validate_requests() {
             .body(body)
             .send()
     };
-    assert_eq!(http.get(&base).send().await.unwrap().status(), 401);
+    let denied = http.get(&base).send().await.unwrap();
+    assert_eq!(denied.status(), 401);
+    assert_eq!(denied.headers()["cache-control"], "no-store");
+    assert_eq!(
+        denied.json::<Value>().await.unwrap(),
+        json!({"error":"unauthorized"})
+    );
     let created = create(json!({"label":"  devbox  "}).to_string())
         .await
         .unwrap();
     assert_eq!(created.status(), 201);
+    assert_eq!(created.headers()["cache-control"], "no-store");
     let created: Value = created.json().await.unwrap();
     let secret = created["secret"].as_str().unwrap().to_owned();
     let id = created["token"]["id"].as_str().unwrap().to_owned();
@@ -624,15 +634,14 @@ async fn token_routes_require_the_operator_token_and_validate_requests() {
         );
     }
 
-    let listed: Value = http
+    let listed = http
         .get(&base)
         .bearer_auth("fixture-token")
         .send()
         .await
-        .unwrap()
-        .json()
-        .await
         .unwrap();
+    assert_eq!(listed.headers()["cache-control"], "no-store");
+    let listed: Value = listed.json().await.unwrap();
     let tokens = listed["tokens"].as_array().unwrap();
     assert_eq!(tokens.len(), 2);
     assert!(tokens.iter().all(|token| token.get("secret").is_none()));
@@ -645,6 +654,7 @@ async fn token_routes_require_the_operator_token_and_validate_requests() {
         .await
         .unwrap();
     assert_eq!(missing.status(), 404);
+    assert_eq!(missing.headers()["cache-control"], "no-store");
     assert_eq!(
         missing.json::<Value>().await.unwrap(),
         json!({"error":"token not found"})
@@ -701,6 +711,7 @@ async fn stored_tokens_authenticate_ingest_until_revocation_closes_their_connect
         .await
         .unwrap();
     assert_eq!(revoked.status(), 200);
+    assert_eq!(revoked.headers()["cache-control"], "no-store");
     let revoked: Value = revoked.json().await.unwrap();
     let revoked_at = revoked["revokedAt"].as_i64().unwrap();
     assert_eq!(revoked["id"], id.as_str());
@@ -723,11 +734,107 @@ async fn stored_tokens_authenticate_ingest_until_revocation_closes_their_connect
         .unwrap();
     assert_eq!(again["revokedAt"].as_i64(), Some(revoked_at));
     drop(operator);
-    // A token lookup that cannot reach storage is unavailable, not unauthorized.
+    // A known token whose lookup cannot reach storage is unavailable, not unauthorized.
+    let active: Value = http
+        .post(&base)
+        .bearer_auth("fixture-token")
+        .body(json!({"label":"laptop"}).to_string())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     fixture.owner.shutdown().await.unwrap();
+    assert!(unauthorized(fixture.socket_with(&secret).await));
     assert!(matches!(
-        fixture.socket_with(&secret).await,
+        fixture.socket_with(active["secret"].as_str().unwrap()).await,
         Err(tungstenite::Error::Http(response)) if response.status() == 503
     ));
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn token_management_stays_authenticated_when_the_operator_token_is_empty() {
+    let fixture = Fixture::with_token(Config::default(), "").await;
+    let http = reqwest::Client::new();
+    let base = format!("{}/api/v1/internal/tokens", fixture.url);
+    for authorization in [None, Some("Bearer "), Some("Bearer anything")] {
+        for request in [
+            http.get(&base),
+            http.post(&base).body(json!({"label":"x"}).to_string()),
+            http.delete(format!("{base}/abc")),
+        ] {
+            let request = match authorization {
+                Some(value) => request.header("Authorization", value),
+                None => request,
+            };
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), 401);
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(
+                response.json::<Value>().await.unwrap(),
+                json!({"error":"unauthorized"})
+            );
+        }
+    }
+    let listed = fixture
+        .owner
+        .call(|ingestion| {
+            Ok(agent_status_store::read::ingest_tokens(
+                ingestion.connection(),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert!(listed.is_empty());
+    // Agent controls keep their documented open behaviour with an empty operator token.
+    let patched = http
+        .patch(format!("{}/api/v1/internal/agents/missing", fixture.url))
+        .body(json!({"isHidden":true}).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(patched.status(), 404);
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn unknown_ingest_secrets_are_rejected_without_waiting_for_the_database_owner() {
+    let fixture = Fixture::new(Config::default()).await;
+    // A token written before any handshake is found by the lazy digest load.
+    let secret = format!("ast_{}", "B".repeat(43));
+    let stored = secret.clone();
+    fixture
+        .owner
+        .call(move |ingestion| ingestion.create_token("0123456789abcdef", "seeded", &stored, 1))
+        .await
+        .unwrap();
+    let mut socket = fixture.socket_with(&secret).await.unwrap();
+    acknowledged(&mut socket, 1).await;
+    drop(socket);
+    fixture.receiver.load_tokens().await.unwrap();
+
+    // Occupy the single database owner; a forged secret must still be refused promptly.
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let (entered, started) = tokio::sync::oneshot::channel();
+    let owner = fixture.owner.clone();
+    let occupied = tokio::spawn(async move {
+        owner
+            .call(move |_| {
+                let _ = entered.send(());
+                let _ = blocked.recv();
+                Ok(())
+            })
+            .await
+    });
+    started.await.unwrap();
+    let forged = format!("ast_{}", "A".repeat(43));
+    let refused = tokio::time::timeout(Duration::from_secs(2), fixture.socket_with(&forged))
+        .await
+        .expect("forged secret waited for the database owner");
+    assert!(unauthorized(refused));
+    release.send(()).unwrap();
+    occupied.await.unwrap().unwrap();
     fixture.shutdown().await;
 }
