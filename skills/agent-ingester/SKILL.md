@@ -131,7 +131,9 @@ uses a fixed local description. Context is bounded and recursively scrubbed.
 `$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`. The observer
 uses this setting on its own machine and requires a unique pane with the live
 session PID. Same-machine ingester focus can also match the verified local
-session's working directory and harness.
+session's working directory and harness. On macOS the process performing focus
+can also activate the application named by `HERDR_TERMINAL_APP` or, if unset,
+`TERM_PROGRAM`. Activation is best effort.
 
 AGENT_STATUS_LOG_TO_DISK=false, 0, no, or off disables disk output. AGENT_STATUS_LOG_FILE sets
 an exact filename; AGENT_STATUS_LOG_DIR selects a directory. Default directory is

@@ -26,7 +26,7 @@
 
 # Installation
 
-The local optimized executable is `bin/agent-server`. This Rust workspace package has no published release artifact. Bare `skill` prints an installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-server`. The reference is at [skills/agent-server/SKILL.md](../../skills/agent-server/SKILL.md).
+Download a published Linux binary from the [Agent Status releases](https://github.com/alexgorbatchev/agent-status/releases), or build the local executable at `bin/agent-server`. Bare `skill` prints an installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-server`. The reference is at [skills/agent-server/SKILL.md](../../skills/agent-server/SKILL.md).
 
 # Setup
 
@@ -45,7 +45,7 @@ AGENT=1 agent-server --ingester-url http://127.0.0.1:4501 --cors-origin http://l
 Sample output from `agent-server --version`:
 
 ```text
-0.1.0
+0.1.2
 ```
 
 # Options & Flags

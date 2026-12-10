@@ -96,6 +96,8 @@ Dashboard terminal focus requires v0.1.2 or later on the observer and ingester.
 Run the observer as the Herdr user. Set `HERDR_SOCKET_PATH` only when the socket
 differs from `$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`.
 Focus selects a unique pane for the live local session's PID.
+On macOS the observer can also activate the application named by
+`HERDR_TERMINAL_APP` or, if unset, `TERM_PROGRAM`. Activation is best effort.
 
 Git on PATH resolves local origin, branch, worktree, and relative path; it never
 contacts a Git remote. Cached metadata expires after 30s. Normalized SSH and HTTPS

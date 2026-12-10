@@ -5,6 +5,7 @@
 - **Watch four harnesses:** Follow Claude Code, Pi, Codex, and OpenCode session activity.
 - **Identify workspaces:** Resolve local Git origins, branches, worktrees, and distinct projects without origins.
 - **Recover delivery:** Replay unacknowledged events after reconnecting and persist acknowledged transcript positions.
+- **Focus a live terminal:** Select the matching local Herdr pane when the dashboard requests focus.
 - **Stop cleanly:** Join discovery and transcript workers, flush checkpoints, and stop shipping on SIGINT or SIGTERM.
 
 # How It Works
@@ -26,13 +27,14 @@
 
 # Installation
 
-The local optimized executable is `bin/agent-observer`. This Rust workspace package has no published release artifact. Bare `skill` prints an installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-observer`. The reference is at [skills/agent-observer/SKILL.md](../../skills/agent-observer/SKILL.md).
+Download the Linux or macOS binary for your machine from the [Agent Status releases](https://github.com/alexgorbatchev/agent-status/releases), or build the local executable at `bin/agent-observer`. Bare `skill` prints an installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-observer`. The reference is at [skills/agent-observer/SKILL.md](../../skills/agent-observer/SKILL.md).
 
 # Setup
 
 - Run an Agent Status ingester and supply its `ws://` or `wss://` ingestion endpoint with `--ingester-url` or `AGENT_STATUS_INGESTER_WS_URL`.
 - Set `AGENT_STATUS_TOKEN` to the token expected by that ingester.
 - Install [Git](https://git-scm.com/) on PATH for workspace metadata. Missing Git falls back to local directory identities.
+- Remote focus requires an enrolled observer and ingester at v0.1.2 or later. Run Herdr under the observer's user account and configure its socket and optional macOS terminal activation as described in the operational skill.
 
 # Quick Start
 
@@ -45,7 +47,7 @@ AGENT=1 agent-observer --log-level debug
 Sample output from `agent-observer --version`:
 
 ```text
-0.1.0
+0.1.2
 ```
 
 # Options & Flags

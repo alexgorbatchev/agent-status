@@ -5,7 +5,7 @@
 - **Durable delivery:** Acknowledges telemetry only after state, events, usage, and sequence checkpoints commit together.
 - **Activity tracking:** Classifies root and subagent work, attention, rate limits, idle periods, completion, and process exits.
 - **Optional summaries:** Produces short activity descriptions through OpenAI-compatible, Gemini, or Anthropic endpoints, with deterministic fallback.
-- **Local control:** Publishes Unix-socket notifications and handles internal visibility, completion, and Herdr focus requests.
+- **Internal control:** Publishes Unix-socket notifications, handles visibility and completion, and routes Herdr focus to the observer for the active session.
 - **Per-machine ingest tokens:** Issues, lists, and revokes observer credentials so one leaked token can be revoked without rotating the others.
 
 # How It Works
@@ -29,13 +29,13 @@
 
 # Installation
 
-This Rust project is unpublished. The local release artifact is `bin/agent-ingester`; no Rust release download is available. The source provenance is [Agent Status](https://github.com/alexgorbatchev/agent-status).
+Download a published Linux binary from the [Agent Status releases](https://github.com/alexgorbatchev/agent-status/releases), or build the local executable at `bin/agent-ingester`.
 
 # Setup
 
 - Configure `AGENT_STATUS_TOKEN` as the operator token. Give each observer either that value or its own ingest token created through the server's token routes. The source default is a fixed development token; configure your own token before exposing the listener.
 - Set `AGENT_STATUS_NO_SUMMARIZE=1` for local deterministic summaries. Otherwise configure provider credentials described in [the operational skill](../../skills/agent-ingester/SKILL.md); provider requests may incur charges.
-- The Herdr multiplexer daemon is optional and needed only for focus requests. Set `HERDR_SOCKET_PATH` when its socket differs from `$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`.
+- For remote focus, enroll each observer with its own ingest token and use v0.1.2 or later on both components. Run Herdr on the observer's machine. For same-machine focus the ingester can use its local Herdr socket after validating the live session. Set `HERDR_SOCKET_PATH` on the process that performs focus when the socket differs from `$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`.
 
 # Quick Start
 
@@ -47,7 +47,7 @@ AGENT_STATUS_NO_SUMMARIZE=1 agent-ingester --addr 127.0.0.1:4501
 Sample Output for `--version`:
 
 ```text
-0.1.0
+0.1.2
 ```
 
 In another terminal, `curl http://127.0.0.1:4501/healthz` returns `ok` followed by a newline.
@@ -79,7 +79,7 @@ Bare `skill` prints the installation pointer. `skill install <dir>` uses Git to 
 
 Cross-environment WebSocket reassignment is rejected. Failed database updates return HTTP 500 rather than a misleading 404. Nested secret fields are scrubbed before summarization; malformed provider output falls back locally. Ambiguous model-price prefixes choose the most specific match deterministically. A new targetless tool clears stale target text, and terminal/error events clear in-flight state so late tool events cannot override attention or completion. Every background batch commits atomically. Maintenance timers receive fair scheduling.
 
-The transport is HTTP/1.1 with WebSocket upgrades and a ten-second header deadline. Address ports are numeric. Herdr RPC responses are bounded to 64 MiB and must include the matching response ID and newline delimiter. Native macOS terminal activation is present but unverified at runtime on this Linux host; real local process, database, network, signal, and literal-subprocess-argument behavior is tested here. External provider and live Herdr interoperability require deployment validation.
+The transport is HTTP/1.1 with WebSocket upgrades and a ten-second header deadline. Address ports are numeric. Herdr RPC responses are bounded to 64 MiB and must include the matching response ID and newline delimiter. Focus on macOS can also activate the terminal application configured in `HERDR_TERMINAL_APP` or `TERM_PROGRAM`.
 
 # License
 
