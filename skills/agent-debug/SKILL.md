@@ -4,15 +4,13 @@ description: Use when replaying, validating, viewing, or auditing Agent Status s
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 15:01
-  last_modified: 2026-12-10 13:17
+  last_modified: 2026-12-16 05:43
   status: current
 ---
 
-Use `AGENT=1` for compact results, `--json` for structured output where available, and native paths for inputs. Printed paths fold the home directory to `~`. Read [configuration](references/setup.md) for environment variables, discovery paths, logging, database search, and summarization providers.
-
-## Install the skill
-
-Use `agent-debug skill install <dir>` to fetch this skill and companion files using Git. The command creates missing parent directories, refuses an existing `<dir>/agent-debug`, and prints `installed: <path>`. Run `agent-debug help skill install` for usage.
+Use `AGENT=1` for compact results and `--json` for structured output where available. Read
+[configuration](references/setup.md) for session discovery paths, database search order, remote
+reads, summarization providers and logging variables.
 
 ## Workflow
 
@@ -24,124 +22,108 @@ AGENT=1 agent-debug db inspect session --db replay.db --json
 AGENT=1 agent-debug event list session --db replay.db --asc --limit 0 --json
 ```
 
-Prefer a file path or exact session ID. Partial filename matches resolve only when unique, and the canonical resolved session identity is preserved. For multi-session OpenCode databases, select `--session-id`. Replay accepts an open-ended transcript while retaining failed verification checks; validation requires termination. Default replay synthesizes missing lifecycle boundaries; strict mode preserves native boundaries.
+Prefer a file path or exact session ID; partial filename matches resolve only when unique. For a
+multi-session OpenCode database, pass `--session-id`. Replay accepts an unterminated transcript
+(recording failed checks); validation requires termination. Default replay synthesizes missing
+lifecycle boundaries; strict mode keeps native ones.
 
-Read results on stdout and diagnostics on stderr. Metadata and successful commands exit 0; parsing, validation, cancellation, I/O, runtime, and output failures exit 1. SIGINT and SIGTERM cancel running work and drain owned tasks. JSON duration values are nanoseconds; timestamps are milliseconds unless a field explicitly formats UTC text. Database comparisons are read-only. `--export-db` creates replayed state and may leave partial committed evidence after failure. Summarization can send transcript-derived input to configured providers only when `--summarize` is enabled.
+Results go to stdout, diagnostics to stderr. Success exits 0; parsing, validation, cancellation,
+I/O, runtime and output failures exit 1. JSON durations are nanoseconds; timestamps are milliseconds
+unless a field formats UTC text. Database comparisons are read-only, but `--export-db` writes and may
+leave partial committed state after a failure. Only `--summarize` sends transcript-derived input to
+the configured providers.
 
-## Global options
+## Options
 
-Apply bool `--debug[=true|false]` anywhere, default false, for diagnostic logs on stderr. Every command supports bool `--help` / `-h`, default false. Root bool `--version` / `-V`, default false, prints the raw version and newline. Boolean command flags accept a bare flag as true or `--flag=true|false`; their default is false unless stated otherwise. There are no command-specific short aliases.
+Bool `--debug[=true|false]`, default false, works anywhere and writes diagnostic logs to stderr.
+`--help` / `-h` is a bool, default false, on every command; root `--version` / `-V`, bool, default
+false, prints the raw version. Boolean flags accept a bare flag as true or `--flag=true|false`; their
+default is false unless stated. `--harness`, `--session-id`, `--cwd`, `--env`, `--until-event`,
+`--export-db`, `--db`, `--type`, `--subagent-id` and `--server-url` are string options.
+`agent-debug` alone, and any bare group, prints its command tree.
 
-String-valued options use the native string type: `--harness`, `--session-id`, `--cwd`, `--env`, `--until-event`, `--export-db`, `--db`, `--type`, `--subagent-id`, and `--server-url`. Empty defaults select the behavior stated below. `--until-line` uses uint; `--limit` uses int64 with a nonnegative range.
+## Sessions
 
-## `agent-debug`
+`agent-debug session list <file-or-database>` lists every session in an OpenCode database (ID, title,
+directory, creation time, cost, token total).
 
-Print the root command tree when invoked without a subject.
+`agent-debug session replay <file-or-session-id>` replays through offline ingestion and verifies
+server read projections:
 
-## `agent-debug session list <file-or-database>`
-
-Read every session in an OpenCode database, resolving a session ID only within OpenCode. Output a human table or agent records with session ID, title, directory, creation time, cost, and token total. There are no command-specific options.
-
-## `agent-debug session replay <file-or-session-id>`
-
-Replay through offline ingestion and verify server read projections. Options:
-
-- `--harness <claude-code|pi|codex|opencode|agy>`, default empty for auto detection.
-- `--session-id <string>`, default empty; select an OpenCode session or override transcript identity.
-- `--cwd <path>`, default empty; override transcript working directory and local Git resolution.
+- `--harness <claude-code|pi|codex|opencode|agy>`, string, default empty for auto detection.
+- `--session-id <string>`, default empty; select an OpenCode session or override identity.
+- `--cwd <path>`, string, default empty; override the working directory for Git resolution.
 - `--env <string>`, default `debug`; replay environment label.
-- `--json[=bool]`, default false; write the complete replay result instead of the summary.
-- `--strict-lifecycle[=bool]`, visible alias `--no-synthetic-lifecycle`, default false; preserve native lifecycle boundaries.
-- `--until-line <nonnegative integer>`, default 0 for all lines; stop after source line N.
+- `--json[=bool]`, default false; write the full result instead of the summary.
+- `--strict-lifecycle[=bool]`, alias `--no-synthetic-lifecycle`, default false; keep native boundaries.
+- `--until-line <uint>`, default 0 for all lines; stop after source line N.
 - `--until-event <string>`, default empty; stop after the first matching telemetry event.
-- `--diff[=bool]`, default false; include state changes, printed incrementally outside JSON mode.
-- `--stop-on-error[=bool]`, default false; stop at the first parsing or ingestion failure.
+- `--diff[=bool]`, default false; include state changes.
+- `--stop-on-error[=bool]`, default false; stop at the first parse or ingestion failure.
 - `--summarize[=bool]`, default false; enable configured live providers.
-- `--export-db <path>`, default empty; write replayed telemetry to SQLite.
-- `--db <path|auto>`, default empty; compare against persisted monitoring state when supplied.
+- `--export-db <path>`, string, default empty; write replayed telemetry to SQLite.
+- `--db <path|auto>`, string, default empty; compare against persisted monitoring state.
 
-## `agent-debug session validate <file-or-session-id>`
+`agent-debug session validate <file-or-session-id>` checks harness detection, framing, lifecycle
+termination, nonnegative usage/pricing and read queries, writing the report before failing. It takes
+replay's `--harness`, `--session-id`, `--cwd`, `--env`, `--json` and `--strict-lifecycle` /
+`--no-synthetic-lifecycle`; `--db <path|auto>`, default empty, adds a database discrepancy check.
 
-Validate harness detection, telemetry framing, lifecycle termination, nonnegative usage/pricing, and read queries. Options `--harness`, `--session-id`, `--cwd`, `--env`, `--json`, `--strict-lifecycle` / `--no-synthetic-lifecycle` have replay's types and defaults. `--db <path|auto>`, default empty, adds a database discrepancy check. Write the validation report before returning failure for failed checks.
+`agent-debug session view <file-or-session-id>` renders replayed state as a card, compact record or
+JSON; it takes replay's `--harness`, `--session-id`, `--cwd`, `--env`, `--json`, `--until-line` and
+`--until-event`.
 
-## `agent-debug session view <file-or-session-id>`
+## Fleet, events and database
 
-Render the replayed state as a human card, compact record, or JSON agent. Options `--harness`, `--session-id`, `--cwd`, `--env`, `--json`, `--until-line`, `--until-event` have replay's types and defaults.
+`agent-debug fleet inspect [file-or-database-or-session-id]...` groups replayed transcripts and
+persisted agents by project and worktree; JSON is an array of agents. It takes replay's `--harness`,
+`--cwd`, `--env`, `--json`; `--db <path|auto>` defaults to `auto` and is read when no targets are
+given. `.db` targets load persisted agents; transcript targets are replayed.
 
-## `agent-debug fleet inspect [file-or-database-or-session-id]...`
+`agent-debug event list <session-id>` reads telemetry matching full or partial identifiers:
 
-Group replayed transcripts and persisted database agents by project and worktree. With no targets, read the monitoring database. Options `--harness`, `--cwd`, `--env`, `--json` have replay's types and defaults. `--db <path|auto>` defaults to `auto` and is used when targets are absent. Explicit `.db` targets load persisted monitoring agents; transcript targets run offline replay. JSON is an array of agents.
-
-## `agent-debug event list <session-id>`
-
-Read telemetry matching agent/session identifiers, including partial identifiers. Options:
-
-- `--db <path|auto>`, default `auto`.
-- `--limit <nonnegative integer>`, default 20; 0 means unlimited.
-- `--type <CSV>`, default empty; select telemetry event types.
-- `--subagent-id <string>`, default empty; filter a subagent.
+- `--db <path|auto>`, string, default `auto`.
+- `--limit <int64>`, default 20; 0 means unlimited.
+- `--type <CSV>`, string, default empty; select event types.
+- `--subagent-id <string>`, default empty; filter one subagent.
 - `--include-subagents[=bool]`, default true.
 - `--desc[=bool]`, default true; newest first.
 - `--asc[=bool]`, default false; oldest first, overriding `--desc`.
-- `--json[=bool]`, default false; write an array including typed payload data and summaries.
+- `--json[=bool]`, default false; array with typed payloads and summaries.
 
-## `agent-debug event inspect <id>`
+`agent-debug event inspect <id>` reads one event by positive integer ID (absent ID fails);
+`agent-debug db inspect <session-id>` reads an agent, its runs, event count and time window by exact
+session or agent ID. Both take `--db <path|auto>`, default `auto`, and `--json[=bool]`, default
+false. Comparisons count only active runs.
 
-Read one telemetry event by positive integer `id`, including subagent events. `--db <path|auto>` defaults to `auto`; `--json[=bool]` defaults false. JSON writes one object. An absent ID is a failure.
+## Processes and agents
 
-## `agent-debug db inspect <session-id>`
+`agent-debug scanner audit` pairs live processes with session headers and reports paired and orphan
+rows; `agent-debug scanner list` and `agent-debug process list` run the same audit. Options:
+`--harness <claude|pi|codex|opencode|agy>`, string, default empty for all; `--cwd <path>`, string,
+default empty, matches that directory and descendants; `--json[=bool]`, default false. Corrupt files
+produce stderr diagnostics without failing; directory and database errors fail.
 
-Read an agent, historical runs, event count, and event time window. Accept an exact session or full agent ID. `--db <path|auto>` defaults to `auto`; `--json[=bool]` defaults false. Database comparisons match active run IDs; ended runs remain historical records and do not count as an active-run discrepancy.
+`agent-debug agent list` writes headerless TSV: PID, harness, session ID, hostname, working
+directory, title, for running agents. Without options it scans local sessions. `--db <path>`, string,
+reads local monitoring state instead and excludes `--all`. `--all[=bool]`, default false, queries
+agent-server for every monitored machine; `--server-url <HTTP(S) URL>`, string, needs `--all=true`.
 
-## `agent-debug scanner audit`
+`agent-debug agent usage <agent-id>` queries agent-server for skill, command and MCP observations.
+`--server-url <HTTP(S) URL>`, string, overrides the server URL; `--json[=bool]`, default false,
+writes the full report. One attempt, no redirects, ten-second deadline.
 
-Capture live process metadata and session headers, pair process identities with sessions, and report paired/orphan rows. `--harness <claude|pi|codex|opencode|agy>` defaults empty for all. `--cwd <path>` defaults empty; match that directory and descendants. `--json[=bool]` defaults false. Corrupt individual files produce path diagnostics on stderr while valid sessions remain; directory and database access errors fail the command.
+## Generated commands
 
-## `agent-debug scanner list`
-
-Run the same pairing audit with `scanner audit`'s options and defaults.
-
-## `agent-debug process list`
-
-Run the same pairing audit with `scanner audit`'s options and defaults.
-
-## `agent-debug agent list`
-
-Write headerless TSV: PID, harness, session ID, hostname, working directory, title. Without options, discover local native sessions. `--db <path>` selects monitored local state and is mutually exclusive with `--all`. `--all[=bool]`, default false, queries agent-server for monitored machines. `--server-url <HTTP(S) URL>` requires enabled `--all=true` and overrides the configured server URL. Keep running, unended positive-PID agents; local identities require matching process start time, remote identities require fresh heartbeat state.
-
-## `agent-debug agent usage <agent-id>`
-
-Query agent-server for explicit skill, command, and MCP observations. `--server-url <HTTP(S) URL>` overrides the configured server URL. `--json[=bool]`, default false, writes the complete report; text modes include coverage and history limits. Requests use one attempt, no redirects, and a ten-second deadline. Invalid status, malformed response, and mismatched response identity fail.
-
-## `agent-debug skill`
-
-Print the Skills CLI installation command and upstream skill URL, with identical human/agent bytes. Read this local reference for the independent Rust command interface.
-
-## `agent-debug completion bash`
-
-Write a Bash completion script to stdout.
-
-## `agent-debug completion zsh`
-
-Write a Zsh completion script to stdout.
-
-## `agent-debug completion fish`
-
-Write a Fish completion script to stdout.
-
-## `agent-debug completion powershell`
-
-Write a PowerShell completion script to stdout.
-
-## `agent-debug help [command...]`
-
-Print the selected command's help. Bare `session`, `fleet`, `event`, `db`, `scanner`, `process`, `agent`, and `completion` groups print their subtree help. Agent help starts with the skill-reading alert.
-
-Read [generated help routes](references/help.md) for every accepted help path and its output contract.
+`agent-debug skill` prints the Skills CLI install command and skill URL;
+`agent-debug skill install <dir>` fetches this skill and its references with Git into
+`<dir>/agent-debug`, refusing an existing one. `agent-debug help [command...]` prints command help.
+`agent-debug completion bash`, `agent-debug completion zsh`, `agent-debug completion fish` and
+`agent-debug completion powershell` print a completion script.
 
 ## Contributing fixes
 
-Diagnose verified bugs or skill mismatches locally and continue authorized
-work. Obtain explicit user permission before publishing a public GitHub issue,
-pull request, or comment. Use a minimal sanitized reproduction and exclude raw
-logs, transcripts, credentials, private endpoints, and caller data.
+When you verify a bug in this tool or a mismatch between this skill and the tool, fix it in
+<https://github.com/alexgorbatchev/agent-status> with a regression test that fails without the fix, and open a
+pull request. Use a minimal sanitized reproduction; keep raw logs, transcripts, credentials, private
+endpoints and caller data out of the pull request.

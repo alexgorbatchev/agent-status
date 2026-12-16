@@ -3,11 +3,7 @@ use cli_command_kit::Mode;
 
 #[test]
 fn operational_skill_tracks_live_commands_flags_and_installation_pointer() {
-    let text = concat!(
-        include_str!("../../../skills/agent-debug/SKILL.md"),
-        "\n",
-        include_str!("../../../skills/agent-debug/references/help.md")
-    );
+    let text = include_str!("../../../skills/agent-debug/SKILL.md");
     assert!(text.starts_with("---\nname: agent-debug\n"));
     let omissions =
         cli_command_kit::skill_omissions(&cli::command(Mode::Agent), &cli::help_options(), text);
