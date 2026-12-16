@@ -4,7 +4,7 @@ description: Use when operating agent-observer to monitor local coding-agent ses
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 11:01
-  last_modified: 2026-12-10 13:17
+  last_modified: 2026-12-16 04:34
   status: current
 ---
 
@@ -129,86 +129,30 @@ Print the Skills CLI installation command and the published skill URL, with
 identical bytes in both output modes. Use `agent-observer skill install <dir>`
 to fetch the published bundle directly.
 
-## `agent-observer completion`
+## `agent-observer completion <shell>`
 
-Print group help when no shell is supplied.
-
-## `agent-observer completion bash`
-
-Print Bash completion; source <(agent-observer completion bash).
-
-## `agent-observer completion zsh`
-
-Print Zsh completion; enable compinit before sourcing the generated script.
-
-## `agent-observer completion fish`
-
-Print Fish completion; agent-observer completion fish | source.
-
-## `agent-observer completion powershell`
-
-Print PowerShell completion; pipe to Out-String | Invoke-Expression.
-Every shell command accepts zero positional arguments or command-specific flags.
+`agent-observer completion bash`, `agent-observer completion zsh`,
+`agent-observer completion fish`, and `agent-observer completion powershell`
+print a completion script; `agent-observer completion` alone prints group help.
+Load it with `source <(agent-observer completion bash)`,
+`agent-observer completion fish | source`, or pipe the PowerShell script to
+`Out-String | Invoke-Expression`; enable compinit before sourcing the Zsh
+script. Shell commands take no further arguments.
 
 ## `agent-observer help [COMMAND]...`
 
-Print root help or the named command's help, including help skill, help completion,
-help completion bash, help completion zsh, help completion fish,
-help completion powershell, and help help. The positional [COMMAND]... is an
-optional command path. --help (-h) is a bool, default false, on every command.
-Agent help begins with the skill-reading alert; raw version output remains plain.
-
-### `agent-observer help skill`
-
-Print skill-command help.
-
-### `agent-observer help completion`
-
-Print completion-group help.
-
-### `agent-observer help completion bash`
-
-Print Bash completion-command help.
-
-### `agent-observer help completion zsh`
-
-Print Zsh completion-command help.
-
-### `agent-observer help completion fish`
-
-Print Fish completion-command help.
-
-### `agent-observer help completion powershell`
-
-Print PowerShell completion-command help.
-
-### `agent-observer help help`
-
-Print help-command help.
-
-### `agent-observer completion help`
-
-Print completion-group help or help for a shell command named as its argument.
-
-### `agent-observer completion help bash`
-
-Print Bash completion-command help.
-
-### `agent-observer completion help zsh`
-
-Print Zsh completion-command help.
-
-### `agent-observer completion help fish`
-
-Print Fish completion-command help.
-
-### `agent-observer completion help powershell`
-
-Print PowerShell completion-command help.
-
-### `agent-observer completion help help`
-
-Print completion help-command help.
+Print root help or the help of the command path given; the positional
+[COMMAND]... is optional. `agent-observer completion help <shell>` does the same
+within the completion group. --help (-h) is a bool, default false, on every
+command. Agent help begins with the skill-reading alert; raw version output
+remains plain. Help paths: `agent-observer help skill`,
+`agent-observer help completion`, `agent-observer help completion bash`,
+`agent-observer help completion zsh`, `agent-observer help completion fish`,
+`agent-observer help completion powershell`, `agent-observer help help`,
+`agent-observer completion help`, `agent-observer completion help bash`,
+`agent-observer completion help zsh`, `agent-observer completion help fish`,
+`agent-observer completion help powershell`, and
+`agent-observer completion help help`.
 
 ## Workflow
 
