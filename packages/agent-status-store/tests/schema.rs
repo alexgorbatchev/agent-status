@@ -333,3 +333,21 @@ fn focus_binding_migration_preserves_existing_and_new_telemetry_on_rollback() {
     migrate(&mut db).unwrap();
     assert!(table_exists(&db, "agent_focus_tokens"));
 }
+
+#[test]
+fn version_fourteen_adds_event_sources_and_keeps_earlier_events() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    db.execute_batch("DROP TABLE event_sources; DROP TABLE superseded_revisions; PRAGMA user_version=13;
+        INSERT INTO environments VALUES('env','Local','host','linux','user',0,1000);
+        INSERT INTO agents(id,session_id,environment_id,harness,project_id,project_name,canonical_root,branch,cwd,first_started_at,updated_at,activity)
+        VALUES('agent','session','env','pi','project','project','/repo','main','/repo',1000,1000,'IDLE');
+        INSERT INTO telemetry_events(agent_id,event_type,timestamp,data_json) VALUES('agent','thinking',1000,'{}');").unwrap();
+    migrate(&mut db).unwrap();
+    assert!(table_exists(&db, "event_sources") && table_exists(&db, "superseded_revisions"));
+    let count = |table: &str| -> i64 {
+        db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!((count("telemetry_events"), count("event_sources")), (1, 0));
+}

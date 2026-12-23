@@ -288,9 +288,7 @@ impl Ingestion {
                     return Err(Error::Identity);
                 }
                 let stored = read::event_source(&tx, &frame)?;
-                if stored.as_ref().is_some_and(|stored| {
-                    frame.source.as_ref().map(|source| &source.revision) == Some(&stored.revision)
-                }) {
+                if stored.as_ref().is_some_and(|stored| stored.is_duplicate) {
                     // Replayed under a new sequence number: acknowledge it and change nothing.
                     batch.up_to = frame.seq;
                     continue;

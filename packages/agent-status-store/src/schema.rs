@@ -168,16 +168,20 @@ fn allow_antigravity(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn record_usage(tx: &Transaction<'_>, frame: &TelemetryFrame) -> Result<()> {
+pub(crate) fn record_usage(tx: &Transaction<'_>, frame: &TelemetryFrame) -> Result<Vec<String>> {
+    let mut added = Vec::new();
     for observation in usage::extract(frame) {
         let evidence = observation.evidence;
-        tx.execute("INSERT INTO usage_observations
+        let inserted = tx.execute("INSERT INTO usage_observations
             (agent_id,observation_id,subagent_id,kind,name,server,operation,observed_at,source,event_type,tool_call_id)
             VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,observation_id) DO NOTHING",
             params![frame.agent_id,observation.id,evidence.subagent_id,observation.kind,observation.name,
                 observation.server,observation.operation,evidence.timestamp,evidence.source,evidence.event_type,evidence.tool_call_id])?;
+        if inserted > 0 {
+            added.push(observation.id);
+        }
     }
-    Ok(())
+    Ok(added)
 }
 
 fn backfill_usage(tx: &Transaction<'_>) -> Result<()> {

@@ -604,3 +604,94 @@ fn literal_paths_missing_readers_and_filesystem_failures_are_native_errors() {
         Err(agent_status_store::Error::Io(_))
     ));
 }
+
+#[test]
+fn a_new_revision_replaces_its_event_and_old_revisions_stay_recognized() {
+    let mut db = open_writer(":memory:").unwrap();
+    let agent = fixture();
+    let frame = |revision: Option<&str>| TelemetryFrame {
+        agent_id: agent.id.clone(),
+        harness: agent.harness.clone(),
+        event_type: "tool_call".into(),
+        timestamp: 1000,
+        data: EventData {
+            tool_name: Some("Skill".into()),
+            tool_call_id: Some("call".into()),
+            tool_input: Some(serde_json::Map::from_iter([(
+                "skill".into(),
+                revision.unwrap_or("plain").into(),
+            )])),
+            ..Default::default()
+        },
+        source: Some(EventSource {
+            id: if revision.is_some() {
+                "edited"
+            } else {
+                "fixed"
+            }
+            .into(),
+            revision: revision.map(Into::into),
+        }),
+        ..Default::default()
+    };
+    let contribution = write::Contribution {
+        usage: Some(TokenUsage {
+            input: 3,
+            ..Default::default()
+        }),
+        cost: 0.5,
+    };
+    let tx = db.transaction().unwrap();
+    write::save_agent(&tx, &agent).unwrap();
+    assert_eq!(read::event_source(&tx, &frame(None)).unwrap(), None);
+    write::record_event(&tx, &frame(None), &Default::default()).unwrap();
+    let first = write::record_event(&tx, &frame(Some("one")), &contribution).unwrap();
+    let pending = read::event_source(&tx, &frame(Some("two")))
+        .unwrap()
+        .unwrap();
+    assert!(!pending.is_duplicate);
+    assert_eq!(pending.contribution, contribution);
+    let second = write::record_event(&tx, &frame(Some("two")), &Default::default()).unwrap();
+    assert_eq!(first, second);
+    for sent in [None, Some("one"), Some("two")] {
+        let stored = read::event_source(&tx, &frame(sent)).unwrap().unwrap();
+        assert!(stored.is_duplicate, "{sent:?}");
+    }
+    let mut child = frame(None);
+    child.subagent_id = Some("child".into());
+    assert_eq!(read::event_source(&tx, &child).unwrap(), None);
+    child.source = None;
+    assert_eq!(read::event_source(&tx, &child).unwrap(), None);
+    tx.commit().unwrap();
+    let skills: Vec<_> = read::usage(&db, &agent.id, 1000)
+        .unwrap()
+        .skills
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    assert!(
+        skills.len() == 2 && skills.contains(&"two".into()),
+        "{skills:?}"
+    );
+
+    let tx = db.transaction().unwrap();
+    write::prune(&tx, i64::MAX, 0).unwrap();
+    assert!(
+        read::event_source(&tx, &frame(Some("one")))
+            .unwrap()
+            .unwrap()
+            .is_duplicate
+    );
+    let replacement = write::record_event(&tx, &frame(Some("three")), &contribution).unwrap();
+    assert!(replacement > second);
+    write::prune(&tx, 0, i64::MAX).unwrap();
+    tx.commit().unwrap();
+    for table in ["event_sources", "superseded_revisions"] {
+        let rows: i64 = db
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+}

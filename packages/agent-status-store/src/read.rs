@@ -273,9 +273,12 @@ pub fn distinct_subagents(db: &Connection, id: &str) -> Result<Vec<String>> {
 /// The stored delivery of an event's source. It remains after the event itself expires.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredSource {
+    /// The frame's revision was already applied, whether or not it is still the latest.
+    pub is_duplicate: bool,
     pub revision: Option<String>,
     pub event_id: i64,
     pub contribution: crate::write::Contribution,
+    pub observations: Vec<String>,
 }
 
 pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<StoredSource>> {
@@ -284,14 +287,17 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
     };
     let row = db
         .prepare_cached(
-            "SELECT revision,event_id,usage_json,cost_usd FROM event_sources
-            WHERE agent_id=? AND subagent_id=? AND source_id=?",
+            "SELECT revision,event_id,usage_json,cost_usd,observations_json,
+            revision IS ?4 OR EXISTS(SELECT 1 FROM superseded_revisions r WHERE r.agent_id=?1
+                AND r.subagent_id=?2 AND r.source_id=?3 AND r.revision=?4)
+            FROM event_sources WHERE agent_id=?1 AND subagent_id=?2 AND source_id=?3",
         )?
         .query_row(
             params![
                 frame.agent_id,
                 frame.subagent_id.as_deref().unwrap_or_default(),
-                source.id
+                source.id,
+                source.revision
             ],
             |row| {
                 Ok((
@@ -299,22 +305,28 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
                     row.get(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get(5)?,
                 ))
             },
         )
         .optional()?;
-    row.map(|(revision, event_id, usage, cost)| {
-        Ok(StoredSource {
-            revision,
-            event_id,
-            contribution: crate::write::Contribution {
-                usage: usage
-                    .map(|usage| serde_json::from_str(&usage))
-                    .transpose()?,
-                cost,
-            },
-        })
-    })
+    row.map(
+        |(revision, event_id, usage, cost, observations, is_duplicate)| {
+            Ok(StoredSource {
+                is_duplicate,
+                observations: serde_json::from_str(&observations)?,
+                revision,
+                event_id,
+                contribution: crate::write::Contribution {
+                    usage: usage
+                        .map(|usage| serde_json::from_str(&usage))
+                        .transpose()?,
+                    cost,
+                },
+            })
+        },
+    )
     .transpose()
 }
 

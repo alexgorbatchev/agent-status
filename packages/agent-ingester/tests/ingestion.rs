@@ -509,3 +509,94 @@ fn a_failed_batch_forgets_its_sources_so_the_retry_is_stored() {
     assert_eq!(batch.updates.len(), 1);
     assert_eq!(stored(&ingest).len(), 1);
 }
+
+#[test]
+fn resending_every_revision_of_a_finished_turn_leaves_the_agent_finished() {
+    let mut ingest = Ingestion::from_connection(
+        agent_status_store::open_writer(":memory:").unwrap(),
+        Config {
+            idle_grace: std::time::Duration::from_millis(10),
+            ..Default::default()
+        },
+    );
+    let revised = |seq, event: &str, id: &str, revision: &str| {
+        let mut frame = sourced(seq, event, id);
+        frame.source.as_mut().unwrap().revision = Some(revision.into());
+        frame.data.tool_name = Some("bash".into());
+        frame.data.tool_call_id = Some("call".into());
+        frame
+    };
+    let mut end = revised(4, "turn_end", "end", "a");
+    end.data.stop_reason = Some("stop".into());
+    let turn = [
+        revised(1, "tool_call", "call", "a"),
+        revised(2, "tool_call", "call", "b"),
+        revised(3, "tool_result", "result", "a"),
+        end,
+    ];
+    ingest.process_frames("env", &turn, 1000).unwrap();
+    ingest.tick(1010).unwrap();
+    let mut finished = read::agent(ingest.connection(), "agent", 1010).unwrap();
+    assert_eq!(finished.activity.activity, ActivityState::Idle);
+    assert_eq!(finished.activity.has_unseen_completion, Some(true));
+    ingest.hello(finished.environment.clone(), 0, 1010).unwrap();
+    finished.environment.last_heartbeat_at = 1010;
+    let events = stored(&ingest);
+    let batch = ingest.process_frames("env", &turn, 1010).unwrap();
+    assert_eq!(batch.up_to, 4);
+    assert!(batch.updates.is_empty() && batch.events.is_empty());
+    assert_eq!(
+        read::agent(ingest.connection(), "agent", 1010).unwrap(),
+        finished
+    );
+    assert_eq!(stored(&ingest), events);
+}
+
+#[test]
+fn an_edited_record_replaces_its_usage_even_after_its_event_expired() {
+    let mut ingest = ingester();
+    let prompt = |seq, command: &str| {
+        let mut frame = sourced(seq, "turn_start", "prompt");
+        frame.source.as_mut().unwrap().revision = Some(command.into());
+        frame.harness = HarnessType::ClaudeCode;
+        frame.data.content = Some(format!(
+            "<command-name>/{command}</command-name>\n<command-message>{command}</command-message>"
+        ));
+        frame
+    };
+    let commands = |ingest: &Ingestion| {
+        read::usage(ingest.connection(), "agent", 1000)
+            .unwrap()
+            .commands
+            .into_iter()
+            .map(|entry| (entry.name, entry.count))
+            .collect::<Vec<_>>()
+    };
+    let mut other = prompt(1, "keep");
+    other.source.as_mut().unwrap().id = "other".into();
+    ingest
+        .process_frames(
+            "env",
+            &[other, prompt(2, "first"), prompt(3, "second")],
+            1003,
+        )
+        .unwrap();
+    let mut found = commands(&ingest);
+    found.sort();
+    let name = |command: &str| found.iter().any(|(name, _)| name.contains(command));
+    assert!(
+        found.len() == 2 && name("keep") && name("second"),
+        "{found:?}"
+    );
+    ingest.prune(48 * 3600 * 1000 + 1001).unwrap();
+    ingest
+        .process_frames("env", &[prompt(4, "third")], 1004)
+        .unwrap();
+    let mut found = commands(&ingest);
+    found.sort();
+    let name = |command: &str| found.iter().any(|(name, _)| name.contains(command));
+    assert!(
+        found.len() == 2 && name("keep") && name("third"),
+        "{found:?}"
+    );
+}

@@ -3,7 +3,7 @@
 # What It Does
 
 - **Durable state**: Stores environments, runs, agents, telemetry, observer cursors, explicit skill, command, and MCP usage, and per-machine ingest token digests.
-- **Historical upgrades**: Migrates schema versions 1–12 and backfills usage from retained telemetry.
+- **Historical upgrades**: Migrates schema versions 1–14 and backfills usage from retained telemetry.
 - **Incremental reclamation**: An existing database is rebuilt once to enable incremental auto-vacuum. The rebuild can require up to twice the database size in free disk space and truncates the WAL afterward.
 - **Dashboard queries**: Reads filtered agents, projects, attention counts, paginated events, subagents, and usage summaries.
 - **Read-only access**: Opens dashboard databases without creating or upgrading them.
@@ -21,7 +21,7 @@
 2. Calls block the calling thread. Callers own connections and transactions and arrange their own asynchronous scheduling and synchronization.
 3. Each schema version commits atomically. Unsupported versions, foreign-key violations, invalid stored JSON, and database failures return typed errors. A run counts as running only while it exists and has no recorded end time.
 4. Pruning telemetry leaves durable usage, event sources and ingest tokens intact. Deleting an agent cascades to its usage and event sources.
-5. An event with a source identity is stored once per agent and subagent. A new revision of that source replaces the stored event. Events recorded before schema version 14 have no source, so a replay of them is stored again.
+5. An event with a source identity is stored once per agent and subagent. A new revision of that source replaces the stored event, its tokens and its usage entries. Revisions have no order, so one that was already replaced is always treated as a resend, even if the record was edited back to it. Events recorded before schema version 14 have no source, so a replay of them is stored again.
 6. Nothing reads environment configuration or sends network traffic.
 
 # Installation

@@ -68,7 +68,8 @@ pub fn record_event(
     contribution: &Contribution,
 ) -> Result<i64> {
     let data = serde_json::to_string(&frame.data)?;
-    let previous = read::event_source(tx, frame)?.map(|stored| stored.event_id);
+    let stored = read::event_source(tx, frame)?;
+    let previous = stored.as_ref().map(|stored| stored.event_id);
     let replaced = match previous {
         Some(id) => {
             tx.execute(
@@ -86,28 +87,44 @@ pub fn record_event(
             tx.last_insert_rowid()
         }
     };
+    for observation in stored.iter().flat_map(|stored| &stored.observations) {
+        tx.execute(
+            "DELETE FROM usage_observations WHERE agent_id=? AND observation_id=?",
+            params![frame.agent_id, observation],
+        )?;
+    }
+    let observations = schema::record_usage(tx, frame)?;
     if let Some(source) = &frame.source {
+        let subagent = frame.subagent_id.as_deref().unwrap_or_default();
+        if let Some(superseded) = stored.and_then(|stored| stored.revision) {
+            tx.execute(
+                "INSERT INTO superseded_revisions(agent_id,subagent_id,source_id,revision)
+                VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+                params![frame.agent_id, subagent, source.id, superseded],
+            )?;
+        }
         let usage = contribution
             .usage
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
         tx.execute(
-            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd)
-            VALUES(?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
-            revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd",
+            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json)
+            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
+            revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,
+            observations_json=excluded.observations_json",
             params![
                 frame.agent_id,
-                frame.subagent_id.as_deref().unwrap_or_default(),
+                subagent,
                 source.id,
                 source.revision,
                 id,
                 usage,
-                contribution.cost
+                contribution.cost,
+                serde_json::to_string(&observations)?
             ],
         )?;
     }
-    schema::record_usage(tx, frame)?;
     Ok(id)
 }
 
