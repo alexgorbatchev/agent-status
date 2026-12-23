@@ -4,7 +4,7 @@ description: Use when operating agent-ingester to receive, classify, persist, an
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 12:27
-  last_modified: 2026-12-16 05:43
+  last_modified: 2026-12-23 14:59
   status: current
 ---
 
@@ -87,8 +87,10 @@ All require the operator token. `/healthz` returns `ok` without authentication.
   - Database failures return 500 with a JSON `error`.
 
 The notification socket streams newline-delimited JSON: `hello`, then `environment_upsert`,
-`agent_upsert` and `log_append`; slow readers are disconnected. Hourly cleanup prunes telemetry older
-than 48h and agents older than 30d.
+`agent_upsert` and `log_append`; slow readers are disconnected. Events carry a source identity, so a
+resent event is acknowledged but stored and counted once, even after its telemetry expired. This has
+no setting. Events from older observers, and those stored before the upgrade, cannot be matched.
+Hourly cleanup prunes telemetry older than 48h and agents older than 30d.
 
 ## Summaries, focus and logging
 

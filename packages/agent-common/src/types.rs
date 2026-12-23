@@ -190,6 +190,18 @@ pub struct TelemetryFrame {
     pub timestamp: i64,
     pub event_type: String,
     pub data: EventData,
+    /// Absent for lifecycle events and frames from observers that predate source identities.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<EventSource>,
+}
+/// Identifies the native record behind an event within its harness session and subagent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct EventSource {
+    pub id: String,
+    /// Changes when the harness edits the record in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

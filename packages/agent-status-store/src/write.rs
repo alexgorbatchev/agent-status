@@ -1,6 +1,6 @@
 //! Mutations require a native transaction; the caller controls the complete commit boundary.
 use crate::{Error, Result, read, schema};
-use agent_common::types::{AgentState, EnvironmentInfo, IngestToken, TelemetryFrame};
+use agent_common::types::{AgentState, EnvironmentInfo, IngestToken, TelemetryFrame, TokenUsage};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 pub fn upsert_environment(tx: &Transaction<'_>, environment: &EnvironmentInfo) -> Result<()> {
@@ -53,10 +53,60 @@ pub fn bind_focus_token(tx: &Transaction<'_>, agent: &str, token: &str) -> Resul
     )? != 0)
 }
 
-pub fn record_event(tx: &Transaction<'_>, frame: &TelemetryFrame) -> Result<i64> {
-    tx.execute("INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES(?,?,?,?,?)",
-        params![frame.agent_id,frame.subagent_id,frame.event_type,frame.timestamp,serde_json::to_string(&frame.data)?])?;
-    let id = tx.last_insert_rowid();
+/// The tokens and cost one event added to its agent's totals.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Contribution {
+    pub usage: Option<TokenUsage>,
+    pub cost: f64,
+}
+
+/// Stores an event, or replaces the stored event of an earlier revision of its source.
+/// Callers skip duplicates with [`read::event_source`] before changing any state.
+pub fn record_event(
+    tx: &Transaction<'_>,
+    frame: &TelemetryFrame,
+    contribution: &Contribution,
+) -> Result<i64> {
+    let data = serde_json::to_string(&frame.data)?;
+    let previous = read::event_source(tx, frame)?.map(|stored| stored.event_id);
+    let replaced = match previous {
+        Some(id) => {
+            tx.execute(
+                "UPDATE telemetry_events SET event_type=?,timestamp=?,data_json=? WHERE id=?",
+                params![frame.event_type, frame.timestamp, data, id],
+            )? > 0
+        }
+        None => false,
+    };
+    let id = match previous {
+        Some(id) if replaced => id,
+        _ => {
+            tx.execute("INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES(?,?,?,?,?)",
+                params![frame.agent_id,frame.subagent_id,frame.event_type,frame.timestamp,data])?;
+            tx.last_insert_rowid()
+        }
+    };
+    if let Some(source) = &frame.source {
+        let usage = contribution
+            .usage
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+        tx.execute(
+            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd)
+            VALUES(?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
+            revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd",
+            params![
+                frame.agent_id,
+                frame.subagent_id.as_deref().unwrap_or_default(),
+                source.id,
+                source.revision,
+                id,
+                usage,
+                contribution.cost
+            ],
+        )?;
+    }
     schema::record_usage(tx, frame)?;
     Ok(id)
 }

@@ -6,7 +6,7 @@ use crate::{
 use agent_common::{
     herdr::Client,
     local_focus::{LocalFocus, harness_type},
-    types::{EnvironmentInfo, TelemetryFrame},
+    types::{EnvironmentInfo, EventSource, TelemetryFrame},
 };
 use agent_watcher::{Config, Event, Handler};
 use std::{io, sync::Arc};
@@ -44,6 +44,10 @@ pub async fn telemetry_frame(
         timestamp: event.parsed.timestamp,
         event_type: event.parsed.event_type,
         data: event.parsed.data,
+        source: event.source.map(|source| EventSource {
+            id: source.id,
+            revision: source.revision,
+        }),
         ..Default::default()
     })
 }

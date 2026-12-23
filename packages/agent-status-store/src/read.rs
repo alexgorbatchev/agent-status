@@ -270,6 +270,54 @@ pub fn distinct_subagents(db: &Connection, id: &str) -> Result<Vec<String>> {
         .query_map([id],|row|row.get(0))?.collect::<std::result::Result<_,_>>()?)
 }
 
+/// The stored delivery of an event's source. It remains after the event itself expires.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredSource {
+    pub revision: Option<String>,
+    pub event_id: i64,
+    pub contribution: crate::write::Contribution,
+}
+
+pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<StoredSource>> {
+    let Some(source) = &frame.source else {
+        return Ok(None);
+    };
+    let row = db
+        .prepare_cached(
+            "SELECT revision,event_id,usage_json,cost_usd FROM event_sources
+            WHERE agent_id=? AND subagent_id=? AND source_id=?",
+        )?
+        .query_row(
+            params![
+                frame.agent_id,
+                frame.subagent_id.as_deref().unwrap_or_default(),
+                source.id
+            ],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get(3)?,
+                ))
+            },
+        )
+        .optional()?;
+    row.map(|(revision, event_id, usage, cost)| {
+        Ok(StoredSource {
+            revision,
+            event_id,
+            contribution: crate::write::Contribution {
+                usage: usage
+                    .map(|usage| serde_json::from_str(&usage))
+                    .transpose()?,
+                cost,
+            },
+        })
+    })
+    .transpose()
+}
+
 /// Event IDs are returned in `seq`, matching the paginated dashboard log contract.
 pub fn events(
     db: &Connection,
@@ -324,6 +372,7 @@ pub fn events(
             } else {
                 serde_json::from_str(&data)?
             },
+            source: None,
         });
     }
     Ok(result)

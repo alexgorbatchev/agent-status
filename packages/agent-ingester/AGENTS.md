@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 12:27
-last_modified: 2026-12-10 06:21
+last_modified: 2026-12-23 14:59
 status: current
 ---
 
@@ -18,6 +18,7 @@ status: current
 - Commit agent state, raw telemetry, usage, environment heartbeat, and sequence cursor in one transaction before sending an ACK. Restore classifier context on transaction failure; failed batches emit neither ACK nor state notifications.
 - Stored ingest tokens authenticate `/ws/ingest` only; internal routes accept only the operator token, and token management also rejects an empty operator token. Token responses send `Cache-Control: no-store`.
 - Refuse unknown ingest secrets from the in-memory active-digest set without owner-thread work. Load the set and apply creations, revocations, and connection registration on the owner thread in commit order; the database lookup stays authoritative, so revocation always closes connections it authenticated and admits no new ones.
+- Check an event's source identity inside the ingestion transaction, before classification. Acknowledge a duplicate without changing state, totals or notifications. For a new revision, remove the previous contribution before adding the new one. Never make this optional.
 - Bind a WebSocket connection to its first environment identity. Preserve replay deduplication and observer generation semantics.
 - Read fresh rows for summaries, timers, reconciliation, and HTTP mutations. Apply all background updates atomically. Reject summaries from an old context generation or run.
 - Keep completion sticky until acknowledged, dismissed, or replaced by a new root turn. Attention states outrank BUSY; terminal/error events clear in-flight state.

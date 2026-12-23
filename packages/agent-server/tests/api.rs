@@ -89,6 +89,7 @@ impl Fixture {
                     },
                     ..Default::default()
                 },
+                &Default::default(),
             )
             .unwrap();
         }

@@ -199,6 +199,7 @@ pub async fn run_observed(
             timestamp: event.event.timestamp,
             event_type: event.event.event_type.clone(),
             data: event.event.data.clone(),
+            source: None,
         };
         let previous = result.agent.clone();
         match ingestion.process_frames(&environment.id, std::slice::from_ref(&frame), now) {

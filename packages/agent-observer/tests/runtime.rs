@@ -82,7 +82,13 @@ async fn watcher_events_ship_with_workspace_metadata_and_acknowledged_cursors_fl
                 assert_eq!(frame.environment.label, "fixture");
                 assert_eq!(frame.workspace.cwd, root_path.to_str().unwrap());
                 assert_eq!(frame.pid, 42);
-                saw_turn_end |= frame.event_type == "turn_end";
+                if frame.event_type == "turn_end" {
+                    let source = frame.source.unwrap();
+                    assert!(source.id.ends_with(":turn_end:0"), "{}", source.id);
+                    saw_turn_end = true;
+                } else if frame.event_type == "run_started" {
+                    assert!(frame.source.is_none());
+                }
                 websocket
                     .send(Message::Text(
                         json!({"type":"ack","upTo":frame.seq}).to_string().into(),

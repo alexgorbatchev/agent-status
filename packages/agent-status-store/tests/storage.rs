@@ -174,7 +174,7 @@ fn telemetry_usage_and_cursor_commit_or_roll_back_together() {
     db.execute_batch("CREATE TRIGGER fail_usage BEFORE INSERT ON usage_observations BEGIN SELECT RAISE(FAIL,'blocked'); END").unwrap();
     {
         let tx = db.transaction().unwrap();
-        assert!(write::record_event(&tx, &frame).is_err());
+        assert!(write::record_event(&tx, &frame, &Default::default()).is_err());
         write::save_cursor(&tx, "env", 10).unwrap();
     }
     assert_eq!(read::last_sequence(&db, "env").unwrap(), 0);
@@ -186,7 +186,7 @@ fn telemetry_usage_and_cursor_commit_or_roll_back_together() {
     db.execute_batch("DROP TRIGGER fail_usage").unwrap();
     let tx = db.transaction().unwrap();
     for _ in 0..3 {
-        write::record_event(&tx, &frame).unwrap();
+        write::record_event(&tx, &frame, &Default::default()).unwrap();
     }
     write::save_cursor(&tx, "env", 10).unwrap();
     tx.commit().unwrap();
@@ -423,7 +423,7 @@ fn events_paginate_filter_metadata_and_preserve_usage_after_log_pruning() {
             },
             ..Default::default()
         };
-        ids.push(write::record_event(&tx, &frame).unwrap());
+        ids.push(write::record_event(&tx, &frame, &Default::default()).unwrap());
     }
     tx.commit().unwrap();
     let all = read::events(&db, &agent.id, 0, 0, None, 2000).unwrap();

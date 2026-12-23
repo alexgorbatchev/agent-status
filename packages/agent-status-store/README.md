@@ -20,7 +20,9 @@
 1. Writer calls create missing parent directories and upgrade the database before returning. File databases use a write-ahead log, normal synchronization, foreign keys, and a five-second lock timeout.
 2. Calls block the calling thread. Callers own connections and transactions and arrange their own asynchronous scheduling and synchronization.
 3. Each schema version commits atomically. Unsupported versions, foreign-key violations, invalid stored JSON, and database failures return typed errors. A run counts as running only while it exists and has no recorded end time.
-4. Pruning telemetry leaves durable usage and ingest tokens intact. Deleting an agent cascades to its usage. Nothing reads environment configuration or sends network traffic.
+4. Pruning telemetry leaves durable usage, event sources and ingest tokens intact. Deleting an agent cascades to its usage and event sources.
+5. An event with a source identity is stored once per agent and subagent. A new revision of that source replaces the stored event. Events recorded before schema version 14 have no source, so a replay of them is stored again.
+6. Nothing reads environment configuration or sends network traffic.
 
 # Installation
 
@@ -55,6 +57,7 @@ fn main() -> agent_status_store::Result<()> {
 | `write::{save_agent, record_event, save_cursor}` | State, telemetry/usage, and cursor writes inside a caller transaction |
 | `write::{upsert_environment, heartbeat, dropped_frames}` | Environment identity and delivery health updates |
 | `write::{set_visibility, dismiss_completion, end_current_run}` | Explicit state mutations |
+| `read::event_source` | The stored delivery of an event's source, with the tokens and cost it added |
 | `write::prune` | Event, agent, and run retention inside a transaction |
 | `read::{agent, agents, projects, environments}` | Typed dashboard state and filtering |
 | `read::{status, last_sequence}` | Snapshot fleet totals and persisted delivery progress |

@@ -4,7 +4,7 @@ description: Use when operating agent-observer to monitor local coding-agent ses
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 11:01
-  last_modified: 2026-12-16 05:43
+  last_modified: 2026-12-23 14:59
   status: current
 ---
 
@@ -83,9 +83,10 @@ keyed by a hash of the local root.
 ## Delivery
 
 Frames wait in a bounded queue until acknowledged; reconnect resends pending frames with the same
-sequence, so duplicate delivery is possible. Checkpoints advance only after every event from a line
-is acknowledged, and a restart replays transcripts from persisted checkpoints instead of a queue
-file. Backoff runs from 500ms to 30s with jitter.
+sequence, so duplicate delivery is possible; the ingester recognizes each event by its source
+identity and stores it once. Checkpoints advance only after every event from a line is acknowledged,
+and a restart replays transcripts from persisted checkpoints instead of a queue file. Backoff runs
+from 500ms to 30s with jitter.
 
 Dashboard terminal focus needs v0.1.2 or later on observer and ingester. Set `HERDR_SOCKET_PATH`
 only when the socket is not at `$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`.

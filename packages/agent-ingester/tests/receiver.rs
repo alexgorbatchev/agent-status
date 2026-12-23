@@ -268,6 +268,54 @@ async fn durable_websocket_ack_replay_binding_and_ordered_notifications() {
 }
 
 #[tokio::test]
+async fn connections_racing_to_deliver_the_same_events_store_them_once() {
+    let fixture = Fixture::new(Config::default()).await;
+    let mut unsourced = frame(1, "turn_start");
+    unsourced.data.usage = Some(TokenUsage {
+        input: 5,
+        ..Default::default()
+    });
+    let mut sourced = unsourced.clone();
+    sourced.source = Some(EventSource {
+        id: "record".into(),
+        revision: None,
+    });
+    let deliver = async |seq: i64, event: &TelemetryFrame| {
+        let mut event = event.clone();
+        event.seq = seq;
+        let mut socket = fixture.socket().await;
+        send_json(
+            &mut socket,
+            json!({"type":"frames","envId":"env","frames":[event]}),
+        )
+        .await;
+        message(&mut socket).await
+    };
+    // Reconnecting with the same sequence number.
+    let acks = tokio::join!(deliver(1, &unsourced), deliver(1, &unsourced));
+    assert_eq!((&acks.0["upTo"], &acks.1["upTo"]), (&json!(1), &json!(1)));
+    // Restarting under new sequence numbers.
+    let acks = tokio::join!(deliver(2, &sourced), deliver(3, &sourced));
+    for ack in [acks.0, acks.1] {
+        assert_eq!(ack["type"], "ack");
+    }
+    // If sequence 3 won the race, sequence 2 was skipped by number; this one is not.
+    assert_eq!(deliver(4, &sourced).await["upTo"], 4);
+    fixture
+        .owner
+        .call(|ingestion| {
+            let events = read::events(ingestion.connection(), "agent", 100, 0, None, 0)?;
+            assert_eq!(events.len(), 2);
+            let agent = read::agent(ingestion.connection(), "agent", 0)?;
+            assert_eq!(agent.activity.usage.input, 10);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
 async fn failures_never_acknowledge_or_partially_commit_and_http_mutations_are_typed() {
     let fixture = Fixture::new(Config {
         idle_grace: Duration::ZERO,

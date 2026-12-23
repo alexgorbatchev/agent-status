@@ -4,7 +4,7 @@ use agent_common::{types::TelemetryFrame, usage};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::HashSet;
 
-pub const VERSION: i64 = 13;
+pub const VERSION: i64 = 14;
 
 pub fn migrate(db: &mut Connection) -> Result<()> {
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -78,6 +78,7 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
                     token_id TEXT NOT NULL REFERENCES ingest_tokens(id)
                 );",
             )?,
+            14 => tx.execute_batch(include_str!("sql/v14.sql"))?,
             _ => unreachable!("every version in the bounded migration sequence is implemented"),
         }
         tx.pragma_update(None, "user_version", next)?;

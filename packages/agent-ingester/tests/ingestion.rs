@@ -329,3 +329,183 @@ fn failed_background_batch_cannot_commit_updates_without_delivering_them() {
             .all(|agent| agent.activity.has_unseen_completion == Some(true))
     );
 }
+
+fn sourced(seq: i64, event: &str, id: &str) -> TelemetryFrame {
+    let mut frame = frame(seq, event);
+    frame.timestamp = 1000;
+    frame.data.content = Some("yes".into());
+    frame.source = Some(EventSource {
+        id: id.into(),
+        revision: None,
+    });
+    frame
+}
+fn stored(ingest: &Ingestion) -> Vec<TelemetryFrame> {
+    read::events(ingest.connection(), "agent", 100, 0, None, 1000).unwrap()
+}
+fn priced(ingest: &mut Ingestion) {
+    ingest
+        .classifier_mut()
+        .pricing_mut()
+        .merge_json(br#"{"local":{"input_cost_per_token":0.5}}"#)
+        .unwrap();
+}
+
+#[test]
+fn resent_events_change_nothing_after_restart_sequence_reset_and_event_expiry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite");
+    let mut ingest = Ingestion::open(&path, Config::default()).unwrap();
+    priced(&mut ingest);
+    let session = |from: i64| {
+        let mut call = sourced(from + 1, "tool_call", "2");
+        call.data.tool_name = Some("mcp__github__list_issues".into());
+        let mut end = sourced(from + 2, "turn_end", "3");
+        end.data.model = Some("local".into());
+        end.data.usage = Some(TokenUsage {
+            input: 4,
+            ..Default::default()
+        });
+        [sourced(from, "turn_start", "1"), call, end]
+    };
+    let first = ingest.process_frames("env", &session(1), 1003).unwrap();
+    assert_eq!(first.updates.len(), 3);
+    let agent = read::agent(ingest.connection(), "agent", 1000).unwrap();
+    let events = stored(&ingest);
+    assert_eq!(events.len(), 3);
+    assert_eq!(agent.activity.usage.input, 4);
+    assert_eq!(agent.activity.cost.as_ref().unwrap().total, 2.0);
+
+    let resend = |ingest: &mut Ingestion, from| {
+        let batch = ingest.process_frames("env", &session(from), 1003).unwrap();
+        assert_eq!(batch.up_to, from + 2);
+        assert!(batch.updates.is_empty() && batch.events.is_empty() && batch.summaries.is_empty());
+        assert_eq!(
+            read::last_sequence(ingest.connection(), "env").unwrap(),
+            from + 2
+        );
+        assert_eq!(
+            read::agent(ingest.connection(), "agent", 1000).unwrap(),
+            agent
+        );
+        let usage = read::usage(ingest.connection(), "agent", 1000).unwrap();
+        assert_eq!(usage.mcp[0].count, 1);
+    };
+    resend(&mut ingest, 4);
+    assert_eq!(stored(&ingest), events);
+    drop(ingest);
+
+    let mut ingest = Ingestion::open(&path, Config::default()).unwrap();
+    priced(&mut ingest);
+    ingest.hello(agent.environment.clone(), 0, 1003).unwrap();
+    resend(&mut ingest, 1);
+    assert_eq!(stored(&ingest), events);
+
+    ingest.prune(48 * 3600 * 1000 + 1001).unwrap();
+    assert!(stored(&ingest).is_empty());
+    let environment = read::environments(ingest.connection(), 1003)
+        .unwrap()
+        .remove(0);
+    ingest.hello(environment, 0, 1003).unwrap();
+    resend(&mut ingest, 1);
+    assert!(stored(&ingest).is_empty());
+}
+
+#[test]
+fn identical_messages_from_different_records_are_all_kept() {
+    let mut ingest = ingester();
+    let mut child = sourced(3, "turn_start", "1");
+    child.subagent_id = Some("child".into());
+    let mut unsourced = sourced(4, "turn_start", "");
+    unsourced.source = None;
+    let mut unsourced_again = unsourced.clone();
+    unsourced_again.seq = 5;
+    ingest
+        .process_frames(
+            "env",
+            &[
+                sourced(1, "turn_start", "1"),
+                sourced(2, "turn_start", "2"),
+                child,
+                unsourced,
+                unsourced_again,
+                sourced(6, "turn_start", "2"),
+            ],
+            1006,
+        )
+        .unwrap();
+    let events = stored(&ingest);
+    assert_eq!(events.len(), 5);
+    assert!(
+        events
+            .iter()
+            .all(|event| event.data.content.as_deref() == Some("yes"))
+    );
+}
+
+#[test]
+fn an_edited_record_replaces_its_event_and_its_tokens_even_after_expiry() {
+    let mut ingest = ingester();
+    priced(&mut ingest);
+    let edited = |seq, revision: &str, input| {
+        let mut frame = sourced(seq, "turn_end", "message");
+        frame.source.as_mut().unwrap().revision = Some(revision.into());
+        frame.data.content = Some(revision.into());
+        frame.data.model = Some("local".into());
+        frame.data.usage = Some(TokenUsage {
+            input,
+            total: input + 1,
+            ..Default::default()
+        });
+        frame
+    };
+    let mut other = edited(1, "other", 100);
+    other.source.as_mut().unwrap().id = "other".into();
+    let check = |ingest: &Ingestion, input: i64| {
+        let activity = read::agent(ingest.connection(), "agent", 1000)
+            .unwrap()
+            .activity;
+        assert_eq!(activity.usage.input, 100 + input);
+        assert_eq!(activity.usage.total, 101 + input + 1);
+        assert_eq!(activity.cost.unwrap().total, 50.0 + input as f64 / 2.0);
+    };
+    ingest
+        .process_frames("env", &[other, edited(2, "draft", 2)], 1002)
+        .unwrap();
+    check(&ingest, 2);
+    ingest
+        .process_frames("env", &[edited(3, "final", 6)], 1003)
+        .unwrap();
+    check(&ingest, 6);
+    let events = stored(&ingest);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].data.content.as_deref(), Some("final"));
+    assert!(
+        ingest
+            .process_frames("env", &[edited(4, "final", 6)], 1004)
+            .unwrap()
+            .updates
+            .is_empty()
+    );
+    ingest.prune(48 * 3600 * 1000 + 1001).unwrap();
+    ingest
+        .process_frames("env", &[edited(5, "late", 8)], 1005)
+        .unwrap();
+    check(&ingest, 8);
+    assert_eq!(stored(&ingest).len(), 1);
+}
+
+#[test]
+fn a_failed_batch_forgets_its_sources_so_the_retry_is_stored() {
+    let mut ingest = ingester();
+    ingest.connection().execute_batch("CREATE TRIGGER reject_cursor BEFORE INSERT ON observer_cursors BEGIN SELECT RAISE(ABORT,'controlled failure'); END;").unwrap();
+    let event = [sourced(1, "turn_start", "1")];
+    assert!(ingest.process_frames("env", &event, 1001).is_err());
+    ingest
+        .connection()
+        .execute_batch("DROP TRIGGER reject_cursor")
+        .unwrap();
+    let batch = ingest.process_frames("env", &event, 1001).unwrap();
+    assert_eq!(batch.updates.len(), 1);
+    assert_eq!(stored(&ingest).len(), 1);
+}

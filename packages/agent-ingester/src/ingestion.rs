@@ -7,7 +7,10 @@ use agent_common::{
     focus::{self, Presence, Session},
     types::*,
 };
-use agent_status_store::{read, write};
+use agent_status_store::{
+    read,
+    write::{self, Contribution},
+};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
@@ -77,6 +80,44 @@ impl FocusTarget {
 pub(crate) struct FocusGrant {
     pub target: FocusTarget,
     pub process_started_at: Option<i64>,
+}
+
+fn total_cost(activity: &AgentActivity) -> f64 {
+    activity.cost.as_ref().map_or(0.0, |cost| cost.total)
+}
+fn difference(a: &TokenUsage, b: &TokenUsage) -> TokenUsage {
+    TokenUsage {
+        input: a.input.saturating_sub(b.input),
+        output: a.output.saturating_sub(b.output),
+        cache_read: a.cache_read.saturating_sub(b.cache_read),
+        cache_write: a.cache_write.saturating_sub(b.cache_write),
+        reasoning: a.reasoning.saturating_sub(b.reasoning),
+        total: a.total.saturating_sub(b.total),
+    }
+}
+/// Measured from the totals, so a later price change cannot make it differ from what was added.
+fn contribution(
+    frame: &TelemetryFrame,
+    before: &(TokenUsage, f64),
+    after: &AgentActivity,
+) -> Contribution {
+    Contribution {
+        usage: frame
+            .data
+            .usage
+            .as_ref()
+            .map(|_| difference(&after.usage, &before.0)),
+        cost: total_cost(after) - before.1,
+    }
+}
+/// Removes what an earlier revision added, so the new revision is counted once.
+fn withdraw(activity: &mut AgentActivity, previous: &Contribution) {
+    if let Some(usage) = &previous.usage {
+        activity.usage = difference(&activity.usage, usage);
+    }
+    if let Some(cost) = &mut activity.cost {
+        cost.total = (cost.total - previous.cost).max(0.0);
+    }
 }
 
 pub struct Ingestion {
@@ -235,7 +276,7 @@ impl Ingestion {
                 // The ingestion connection's heartbeat is authoritative, not a transcript's event time.
                 frame.environment.last_heartbeat_at = clock;
                 frame.environment.is_stale = false;
-                let existing = match read::agent(&tx, &frame.agent_id, clock) {
+                let mut existing = match read::agent(&tx, &frame.agent_id, clock) {
                     Ok(agent) => Some(agent),
                     Err(agent_status_store::Error::NotFound) => None,
                     Err(error) => return Err(error.into()),
@@ -246,10 +287,26 @@ impl Ingestion {
                 {
                     return Err(Error::Identity);
                 }
+                let stored = read::event_source(&tx, &frame)?;
+                if stored.as_ref().is_some_and(|stored| {
+                    frame.source.as_ref().map(|source| &source.revision) == Some(&stored.revision)
+                }) {
+                    // Replayed under a new sequence number: acknowledge it and change nothing.
+                    batch.up_to = frame.seq;
+                    continue;
+                }
+                if let (Some(agent), Some(stored)) = (&mut existing, &stored) {
+                    withdraw(&mut agent.activity, &stored.contribution);
+                }
+                let before = existing
+                    .as_ref()
+                    .map(|agent| (agent.activity.usage.clone(), total_cost(&agent.activity)))
+                    .unwrap_or_default();
                 let seen = read::distinct_subagents(&tx, &frame.agent_id)?;
                 let outcome = self.classifier.process(existing, &frame, &seen, clock);
                 write::save_agent(&tx, &outcome.agent)?;
-                write::record_event(&tx, &frame)?;
+                let contribution = contribution(&frame, &before, &outcome.agent.activity);
+                write::record_event(&tx, &frame, &contribution)?;
                 if let Some(token) = focus_token
                     && grants.len() < focus::MAX_TARGETS
                     && frame.subagent_id.is_none()
