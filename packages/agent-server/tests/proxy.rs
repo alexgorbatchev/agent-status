@@ -363,7 +363,11 @@ async fn service_cancellation_closes_mutation_transport_while_headers_or_body_ar
             }
             accepted.send(()).unwrap();
             let mut byte = [0];
-            assert_eq!(stream.read(&mut byte).await.unwrap(), 0);
+            // macOS can report the dropped connection as a reset instead of an end of stream.
+            match stream.read(&mut byte).await {
+                Ok(length) => assert_eq!(length, 0),
+                Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset),
+            }
         }));
         let (_directory, store, api) = api(ApiConfig {
             ingester_url: format!("http://{address}"),
