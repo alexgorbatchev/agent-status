@@ -271,7 +271,7 @@ async fn durable_websocket_ack_replay_binding_and_ordered_notifications() {
 }
 
 #[tokio::test]
-async fn agents_outside_live_views_are_stored_without_notifying_dashboards() {
+async fn agents_outside_live_views_are_stored_and_removed_from_open_dashboards() {
     let fixture = Fixture::new(Config::default()).await;
     let mut notifications =
         BufReader::new(UnixStream::connect(fixture.publisher.path()).await.unwrap());
@@ -288,13 +288,30 @@ async fn agents_outside_live_views_are_stored_without_notifying_dashboards() {
     )
     .await;
     assert_eq!(message(&mut socket).await["upTo"], 2);
-    line.clear();
-    tokio::time::timeout(Duration::from_secs(2), notifications.read_line(&mut line))
-        .await
-        .unwrap()
-        .unwrap();
-    let first: Value = serde_json::from_str(&line).unwrap();
-    assert_eq!(first["agent"]["id"], "agent");
+    let mut received = Vec::new();
+    for _ in 0..4 {
+        line.clear();
+        tokio::time::timeout(Duration::from_secs(2), notifications.read_line(&mut line))
+            .await
+            .unwrap()
+            .unwrap();
+        let event: Value = serde_json::from_str(&line).unwrap();
+        let id = event["agentId"].as_str().or(event["agent"]["id"].as_str());
+        received.push(format!(
+            "{} {}",
+            event["type"].as_str().unwrap(),
+            id.unwrap()
+        ));
+    }
+    assert_eq!(
+        received,
+        [
+            "agent_removed old",
+            "log_append old",
+            "agent_upsert agent",
+            "log_append agent"
+        ]
+    );
     fixture
         .owner
         .call(|ingestion| {

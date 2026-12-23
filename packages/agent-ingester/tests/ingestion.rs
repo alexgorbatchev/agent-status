@@ -661,3 +661,14 @@ fn subagents_seen_before_a_restart_still_count() {
         .unwrap();
     assert_eq!(batch.updates[1].activity.subagent_count, 3);
 }
+
+#[test]
+fn a_late_event_with_an_old_time_does_not_age_an_active_agent() {
+    let mut ingest = ingester();
+    let mut restarted = frame(2, "run_started");
+    restarted.timestamp = 5;
+    let batch = ingest
+        .process_frames("env", &[frame(1, "turn_start"), restarted], 1002)
+        .unwrap();
+    assert_eq!(batch.updates[1].activity.updated_at, 1001);
+}

@@ -122,16 +122,22 @@ impl Receiver {
     pub fn publish_batch(&self, batch: Batch) -> i64 {
         let live_since = wall_time().saturating_sub(LIVE_WINDOW_MS);
         for (index, agent) in batch.updates.into_iter().enumerate() {
-            // Subscribers add any agent they receive, so keep ones outside live views out.
-            if agent.activity.updated_at < live_since {
-                continue;
-            }
             let id = agent.id.clone();
-            self.publish(ServerEvent {
-                kind: "agent_upsert".into(),
-                at: wall_time(),
-                agent: Some(agent),
-                ..Default::default()
+            // Subscribers add any agent they receive, so tell them to drop one outside live views.
+            self.publish(if agent.activity.updated_at < live_since {
+                ServerEvent {
+                    kind: "agent_removed".into(),
+                    at: wall_time(),
+                    agent_id: id.clone(),
+                    ..Default::default()
+                }
+            } else {
+                ServerEvent {
+                    kind: "agent_upsert".into(),
+                    at: wall_time(),
+                    agent: Some(agent),
+                    ..Default::default()
+                }
             });
             if let Some(frame) = batch.events.get(index) {
                 self.publish(ServerEvent {

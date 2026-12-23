@@ -88,7 +88,8 @@ All require the operator token. `/healthz` returns `ok` without authentication.
   - Database failures return 500 with a JSON `error`.
 
 The notification socket streams newline-delimited JSON: `hello`, then `environment_upsert`,
-`agent_upsert` and `log_append`; slow readers are disconnected. Events carry a source identity, so a
+`agent_upsert` and `log_append`; slow readers are disconnected. An agent without an update in the
+last 30d is announced as `agent_removed` instead of `agent_upsert`. Events carry a source identity, so a
 resent event is acknowledged but stored and counted once, even after its telemetry expired. This has
 no setting. Events from older observers, and those stored before the upgrade, cannot be matched.
 

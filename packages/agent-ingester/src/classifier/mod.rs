@@ -208,7 +208,8 @@ impl Classifier {
         agent.workspace = frame.workspace.clone();
         agent.project = frame.project.clone();
         if !matches!(frame.event_type.as_str(), "run_exited" | "summary") {
-            agent.activity.updated_at = now;
+            // A restarted observer reports old process start times for agents that are active now.
+            agent.activity.updated_at = agent.activity.updated_at.max(now);
         }
         if agent.is_hidden
             && agent.hidden_at.is_none_or(|at| now > at)
