@@ -12,6 +12,7 @@ use agent_common::{
     machine,
     types::{Retention, ServerEvent},
 };
+use agent_status_store::read::LIVE_WINDOW_MS;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
@@ -119,7 +120,12 @@ impl Receiver {
         self.0.summaries.flush().await;
     }
     pub fn publish_batch(&self, batch: Batch) -> i64 {
+        let live_since = wall_time().saturating_sub(LIVE_WINDOW_MS);
         for (index, agent) in batch.updates.into_iter().enumerate() {
+            // Subscribers add any agent they receive, so keep ones outside live views out.
+            if agent.activity.updated_at < live_since {
+                continue;
+            }
             let id = agent.id.clone();
             self.publish(ServerEvent {
                 kind: "agent_upsert".into(),

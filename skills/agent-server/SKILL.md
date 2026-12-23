@@ -4,7 +4,7 @@ description: Use when operating agent-server to serve Agent Status queries and l
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 13:35
-  last_modified: 2026-12-16 05:43
+  last_modified: 2026-12-23 15:38
   status: current
 ---
 
@@ -55,6 +55,8 @@ GET JSON from `/api/v1/status`, `/api/v1/projects`, `/api/v1/environments`, `/ap
 `/api/v1/agents/{id}`, `/api/v1/agents/{id}/usage`, `/api/v1/agents/{id}/logs` and `/api/v1/tokens`.
 Encode an agent ID as one path component.
 
+- Status, projects, agents and stream snapshots cover agents updated in the last 30 days, and total
+  spend covers the same agents. Older ones in an archive stay readable by ID.
 - Agents filter by `project`, `environment`, `lifecycle`, `activity` and `hidden=true|false`.
 - Logs take positive `limit` (default 100, maximum 1000), positive `before` event ID, and `subagent`
   (empty selects top-level events).

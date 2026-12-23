@@ -95,7 +95,7 @@ no setting. Events from older observers, and those stored before the upgrade, ca
 Observation mode deletes telemetry older than 48h and agents idle for 30d every hour. Archival mode
 deletes neither. The database remembers its mode, so dropping the setting does not expire an archive.
 Explicitly starting an archive with `observation` permanently deletes its old history at the next
-cleanup, within an hour. The dashboard shows running agents and those active in the last 30d in both
+cleanup, within an hour. The dashboard shows agents updated in the last 30d in both
 modes. The `/ws/ingest` upgrade response reports the mode in an `agent-status-retention` header.
 
 ## Summaries, focus and logging

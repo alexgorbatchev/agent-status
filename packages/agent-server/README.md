@@ -2,7 +2,7 @@
 
 # What It Does
 
-- **Query activity:** List environments, projects, agents, usage, and event history.
+- **Query activity:** List environments, projects, agents, usage, and event history. Lists and total spend cover agents updated in the last 30 days; older ones in an archive stay readable by ID.
 - **Stream changes:** Deliver snapshots and updates through SSE and WebSocket connections, with per-agent live tails.
 - **Forward actions:** Change visibility, acknowledge or dismiss completion, request terminal focus, and create or revoke per-machine ingest tokens.
 - **Control access:** Apply bearer authentication and configured browser origins.

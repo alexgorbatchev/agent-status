@@ -271,6 +271,42 @@ async fn durable_websocket_ack_replay_binding_and_ordered_notifications() {
 }
 
 #[tokio::test]
+async fn agents_outside_live_views_are_stored_without_notifying_dashboards() {
+    let fixture = Fixture::new(Config::default()).await;
+    let mut notifications =
+        BufReader::new(UnixStream::connect(fixture.publisher.path()).await.unwrap());
+    let mut line = String::new();
+    notifications.read_line(&mut line).await.unwrap();
+    let mut old = frame(1, "turn_start");
+    old.agent_id = "old".into();
+    old.session_id = "old".into();
+    old.timestamp -= read::LIVE_WINDOW_MS + 60_000;
+    let mut socket = fixture.socket().await;
+    send_json(
+        &mut socket,
+        json!({"type":"frames","envId":"env","frames":[old, frame(2, "turn_start")]}),
+    )
+    .await;
+    assert_eq!(message(&mut socket).await["upTo"], 2);
+    line.clear();
+    tokio::time::timeout(Duration::from_secs(2), notifications.read_line(&mut line))
+        .await
+        .unwrap()
+        .unwrap();
+    let first: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(first["agent"]["id"], "agent");
+    fixture
+        .owner
+        .call(|ingestion| {
+            assert_eq!(read::agent(ingestion.connection(), "old", 0)?.id, "old");
+            Ok(())
+        })
+        .await
+        .unwrap();
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
 async fn connections_racing_to_deliver_the_same_events_store_them_once() {
     let fixture = Fixture::new(Config::default()).await;
     let mut unsourced = frame(1, "turn_start");

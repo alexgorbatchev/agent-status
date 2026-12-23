@@ -83,7 +83,8 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
                 "CREATE TABLE IF NOT EXISTS settings (
                     name TEXT PRIMARY KEY,
                     value TEXT NOT NULL
-                ) WITHOUT ROWID;",
+                ) WITHOUT ROWID;
+                CREATE INDEX IF NOT EXISTS idx_events_agent ON telemetry_events(agent_id, id);",
             )?,
             _ => unreachable!("every version in the bounded migration sequence is implemented"),
         }

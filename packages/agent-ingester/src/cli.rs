@@ -14,6 +14,8 @@ use std::{
     time::Duration,
 };
 
+const RETENTION_VARIABLE: &str = "AGENT_STATUS_RETENTION_MODE";
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}")]
@@ -152,7 +154,14 @@ pub fn parse(
         args,
         mode,
         output,
-        |name| std::env::var(name).ok(),
+        |name| match std::env::var(name) {
+            Ok(value) => Some(value),
+            // Reject a corrupted mode instead of treating it as absent, which could expire history.
+            Err(std::env::VarError::NotUnicode(value)) if name == RETENTION_VARIABLE => {
+                Some(value.to_string_lossy().into_owned())
+            }
+            Err(_) => None,
+        },
         Paths::capture(),
     )
 }
@@ -242,13 +251,13 @@ pub fn parse_with_env(
     let retention = match matches.get_one::<String>("retention-mode") {
         Some(mode) => Some(mode.parse().expect("the argument parser checked the mode")),
         // An unreadable setting must not fall back to a mode that deletes history.
-        None => nonempty(&lookup, "AGENT_STATUS_RETENTION_MODE")
+        None => nonempty(&lookup, RETENTION_VARIABLE)
             .map(|value| value.parse())
             .transpose()
             .map_err(|error: String| {
                 root.error(
                     clap::error::ErrorKind::InvalidValue,
-                    format!("AGENT_STATUS_RETENTION_MODE: {error}"),
+                    format!("{RETENTION_VARIABLE}: {error}"),
                 )
             })?,
     };

@@ -698,14 +698,14 @@ fn a_new_revision_replaces_its_event_and_old_revisions_stay_recognized() {
 }
 
 #[test]
-fn live_views_leave_out_old_inactive_agents_but_keep_running_ones() {
+fn live_views_leave_out_agents_without_a_recent_update_even_with_an_open_run() {
     let mut db = open_writer(":memory:").unwrap();
     let now = read::LIVE_WINDOW_MS + 10_000;
     let tx = db.transaction().unwrap();
     for (id, updated_at, running) in [
-        ("recent", 10_000, false),
+        ("recent", 10_000, true),
         ("expired", 9_999, false),
-        ("running", 1, true),
+        ("abandoned", 9_999, true),
     ] {
         let mut agent = fixture();
         agent.id = id.into();
@@ -716,7 +716,7 @@ fn live_views_leave_out_old_inactive_agents_but_keep_running_ones() {
             ..Default::default()
         });
         agent.activity.current_run = running.then(|| RunInfo {
-            id: "live-run".into(),
+            id: format!("{id}-run"),
             pid: 1,
             started_at: 1,
             ..Default::default()
@@ -726,7 +726,7 @@ fn live_views_leave_out_old_inactive_agents_but_keep_running_ones() {
     let status = read::status(&tx, now).unwrap();
     assert_eq!(
         (status.active_agent_count, status.total_fleet_spend),
-        (1, 2.0)
+        (1, 1.0)
     );
     tx.commit().unwrap();
     let ids = |agents: Vec<AgentState>| agents.into_iter().map(|a| a.id).collect::<Vec<_>>();
@@ -734,12 +734,9 @@ fn live_views_leave_out_old_inactive_agents_but_keep_running_ones() {
         live_since: read::live_since(now),
         ..Default::default()
     };
-    assert_eq!(
-        ids(read::agents(&db, &live, now).unwrap()),
-        ["recent", "running"]
-    );
+    assert_eq!(ids(read::agents(&db, &live, now).unwrap()), ["recent"]);
     let groups = read::projects(&db, now).unwrap();
-    assert_eq!(groups.iter().map(|g| g.agents.len()).sum::<usize>(), 2);
+    assert_eq!(groups.iter().map(|g| g.agents.len()).sum::<usize>(), 1);
     assert_eq!(
         read::agents(&db, &Default::default(), now).unwrap().len(),
         3

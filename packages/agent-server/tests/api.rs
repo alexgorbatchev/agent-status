@@ -55,7 +55,13 @@ impl Fixture {
                 action: "Editing".into(),
                 summary: Some("Native recap".into()),
                 summary_updated_at: Some(123),
-                updated_at: 123,
+                updated_at: i64::try_from(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis(),
+                )
+                .unwrap(),
                 first_started_at: 100,
                 current_run: Some(RunInfo {
                     id: "run".into(),

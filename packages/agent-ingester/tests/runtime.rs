@@ -248,7 +248,13 @@ async fn startup_failures_and_precancellation_do_not_leak_socket_or_database_wor
     assert!(Daemon::bind(config).await.is_err());
     let config = options(dir.path());
     std::fs::write(&config.notify_socket, b"unrelated").unwrap();
-    assert!(Daemon::bind(config).await.is_err());
+    let database = config.database.clone();
+    let mut conflicting = config;
+    conflicting.retention = Some(Retention::Archival);
+    assert!(Daemon::bind(conflicting).await.is_err());
+    let db = agent_status_store::open_reader(&database).unwrap();
+    assert_eq!(agent_status_store::read::retention(&db).unwrap(), None);
+    drop(db);
     assert_eq!(
         std::fs::read(dir.path().join("notify.sock")).unwrap(),
         b"unrelated"

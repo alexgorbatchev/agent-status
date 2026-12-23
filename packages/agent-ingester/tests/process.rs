@@ -45,6 +45,18 @@ async fn binary_metadata_is_offline_and_errors_print_once() {
         );
         assert!(output.stdout.is_empty());
     }
+    use std::os::unix::ffi::OsStrExt;
+    let output = isolated(dir.path())
+        .env(
+            "AGENT_STATUS_RETENTION_MODE",
+            std::ffi::OsStr::from_bytes(b"archival\xff"),
+        )
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("AGENT_STATUS_RETENTION_MODE"));
+    assert!(!dir.path().join("data").exists());
 }
 #[tokio::test]
 async fn real_daemon_joins_socket_http_and_database_on_interrupt_or_terminate() {

@@ -350,4 +350,16 @@ fn version_fourteen_adds_event_sources_and_keeps_earlier_events() {
             .unwrap()
     };
     assert_eq!((count("telemetry_events"), count("event_sources")), (1, 0));
+    // Without a matching index, each log page would sort the agent's whole history.
+    let plan: Vec<String> = db
+        .prepare("EXPLAIN QUERY PLAN SELECT data_json FROM telemetry_events WHERE agent_id='agent' ORDER BY id DESC LIMIT 100")
+        .unwrap()
+        .query_map([], |row| row.get(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(
+        !plan.iter().any(|step| step.contains("TEMP B-TREE")),
+        "{plan:?}"
+    );
 }

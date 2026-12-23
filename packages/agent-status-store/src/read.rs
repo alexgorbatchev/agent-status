@@ -15,11 +15,12 @@ pub struct AgentFilter {
     pub lifecycle: Option<LifecycleState>,
     pub activity: Option<ActivityState>,
     pub hidden: Option<bool>,
-    /// Only agents that are running or were updated at or after this time.
+    /// Only agents updated at or after this time.
     pub live_since: Option<i64>,
 }
 
-/// Inactive agents leave live views after this long. Observation mode also deletes them.
+/// Agents leave live views after this long without an update. Observation mode also deletes them.
+/// Open runs are no exception: a machine that restarts never reports its sessions as ended.
 pub const LIVE_WINDOW_MS: i64 = 30 * 24 * 3600 * 1000;
 
 pub fn live_since(now: i64) -> Option<i64> {
@@ -206,7 +207,7 @@ pub fn agents(db: &Connection, filter: &AgentFilter, now: i64) -> Result<Vec<Age
         values.push(Value::Integer(i64::from(hidden)));
     }
     if let Some(since) = filter.live_since {
-        where_clauses.push("(a.updated_at>=? OR (r.id IS NOT NULL AND r.ended_at IS NULL))".into());
+        where_clauses.push("a.updated_at>=?".into());
         values.push(Value::Integer(since));
     }
     let condition = if where_clauses.is_empty() {

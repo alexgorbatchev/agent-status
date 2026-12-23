@@ -66,12 +66,24 @@ impl Daemon {
         let summary = Arc::new(Summarizer::new(options.summarizer).await?);
         startup(&summary);
         options.classifier.summarize = !summary.is_disabled();
-        let mut ingestion = Ingestion::open(&options.database, options.classifier)?;
-        let retention = ingestion.configure_retention(options.retention)?;
+        let ingestion = Ingestion::open(&options.database, options.classifier)?;
         let owner = Owner::start(ingestion)?;
         let publisher = match Publisher::bind(&options.notify_socket).await {
             Ok(publisher) => Arc::new(publisher),
             Err(error) => {
+                owner.shutdown().await?;
+                return Err(error.into());
+            }
+        };
+        // Save the mode only once this daemon holds the socket, not when another one is running.
+        let requested = options.retention;
+        let configured = owner
+            .call(move |ingestion| ingestion.configure_retention(requested))
+            .await;
+        let retention = match configured {
+            Ok(retention) => retention,
+            Err(error) => {
+                let _ = publisher.shutdown().await;
                 owner.shutdown().await?;
                 return Err(error.into());
             }
