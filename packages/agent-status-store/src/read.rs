@@ -15,6 +15,29 @@ pub struct AgentFilter {
     pub lifecycle: Option<LifecycleState>,
     pub activity: Option<ActivityState>,
     pub hidden: Option<bool>,
+    /// Only agents that are running or were updated at or after this time.
+    pub live_since: Option<i64>,
+}
+
+/// Inactive agents leave live views after this long. Observation mode also deletes them.
+pub const LIVE_WINDOW_MS: i64 = 30 * 24 * 3600 * 1000;
+
+pub fn live_since(now: i64) -> Option<i64> {
+    Some(now.saturating_sub(LIVE_WINDOW_MS))
+}
+
+/// The mode saved by the last ingester to configure this database.
+pub fn retention(db: &Connection) -> Result<Option<Retention>> {
+    let value: Option<String> = db
+        .query_row(
+            "SELECT value FROM settings WHERE name='retention'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    value
+        .map(|value| value.parse().map_err(Error::Retention))
+        .transpose()
 }
 
 const AGENT_QUERY: &str = "SELECT a.*,e.label AS env_label,e.hostname AS env_hostname,e.platform AS env_platform,
@@ -182,6 +205,10 @@ pub fn agents(db: &Connection, filter: &AgentFilter, now: i64) -> Result<Vec<Age
         where_clauses.push("a.is_hidden=?".into());
         values.push(Value::Integer(i64::from(hidden)));
     }
+    if let Some(since) = filter.live_since {
+        where_clauses.push("(a.updated_at>=? OR (r.id IS NOT NULL AND r.ended_at IS NULL))".into());
+        values.push(Value::Integer(since));
+    }
     let condition = if where_clauses.is_empty() {
         String::new()
     } else {
@@ -226,12 +253,12 @@ pub fn environments(db: &Connection, now: i64) -> Result<Vec<EnvironmentInfo>> {
         .collect::<std::result::Result<_, _>>()?)
 }
 
-/// Reads environment and aggregate state within the caller's snapshot transaction.
+/// Covers the live window. Reads environment and aggregate state within the caller's snapshot transaction.
 pub fn status(tx: &Transaction<'_>, now: i64) -> Result<StatusResponse> {
     let environments = environments(tx, now)?;
     Ok(tx.query_row(
         include_str!("sql/status.sql"),
-        params![now, now, now, now, now, now],
+        params![now, now, now, now, now, now, live_since(now)],
         |row| {
             Ok(StatusResponse {
                 status: "ok".into(),
@@ -244,9 +271,14 @@ pub fn status(tx: &Transaction<'_>, now: i64) -> Result<StatusResponse> {
     )?)
 }
 
+/// Groups the agents in the live window.
 pub fn projects(db: &Connection, now: i64) -> Result<Vec<ProjectGroup>> {
     let mut groups: Vec<ProjectGroup> = Vec::new();
-    for agent in agents(db, &AgentFilter::default(), now)? {
+    let filter = AgentFilter {
+        live_since: live_since(now),
+        ..Default::default()
+    };
+    for agent in agents(db, &filter, now)? {
         let index = groups
             .iter()
             .position(|group| group.project.id == agent.project.id)

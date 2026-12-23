@@ -70,6 +70,7 @@ pub(super) async fn agents(
             "false" => Some(false),
             _ => None,
         }),
+        live_since: read::live_since(store::now()),
     };
     result(
         state

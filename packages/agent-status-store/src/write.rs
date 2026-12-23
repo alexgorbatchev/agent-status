@@ -1,6 +1,8 @@
 //! Mutations require a native transaction; the caller controls the complete commit boundary.
 use crate::{Error, Result, read, schema};
-use agent_common::types::{AgentState, EnvironmentInfo, IngestToken, TelemetryFrame, TokenUsage};
+use agent_common::types::{
+    AgentState, EnvironmentInfo, IngestToken, Retention, TelemetryFrame, TokenUsage,
+};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 pub fn upsert_environment(tx: &Transaction<'_>, environment: &EnvironmentInfo) -> Result<()> {
@@ -285,6 +287,16 @@ pub fn touch_ingest_token(tx: &Transaction<'_>, id: &str, now: i64) -> Result<()
     {
         return Err(Error::TokenNotFound);
     }
+    Ok(())
+}
+
+/// Remembers the mode, so a restart without the setting cannot start expiring an archive.
+pub fn save_retention(tx: &Transaction<'_>, retention: Retention) -> Result<()> {
+    tx.execute(
+        "INSERT INTO settings(name,value) VALUES('retention',?)
+        ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+        [retention.as_str()],
+    )?;
     Ok(())
 }
 

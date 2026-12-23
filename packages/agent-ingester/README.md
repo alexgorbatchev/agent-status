@@ -21,7 +21,7 @@
 - The database is `$XDG_DATA_HOME/agent-status/agent-status.db`, falling back to `~/.local/share/agent-status/agent-status.db`. The notification socket is `$XDG_RUNTIME_DIR/agent-status/notify.sock`, falling back to `/tmp/agent-status/notify.sock`; its permissions are 0600.
 - Ingest tokens are `ast_` plus 43 base64url characters from 32 operating-system random bytes. The database stores only SHA-256 digests; the secret is returned once at creation. They authenticate `/ws/ingest` only, record their last use, and never authorize internal routes. Revoking one closes the connections it authenticated. Active digests are held in memory, so unknown secrets are refused without database work.
 - Token management requires a nonempty operator token; with `--token ""` it always returns 401 while the agent controls stay open. Token responses carry `Cache-Control: no-store`.
-- Reconciliation checks local processes at startup and every 30 seconds. Hourly maintenance removes telemetry older than 48 hours and agents older than 30 days, with associated stale usage and runs.
+- Reconciliation checks local processes at startup and every 30 seconds. In observation mode, hourly maintenance removes telemetry older than 48 hours and agents idle for 30 days, with associated stale usage and runs. Archival mode removes none of it, so the database keeps growing. The database remembers its mode when the setting is absent. Explicitly switching an archive to observation permanently deletes its old history within an hour.
 - Optional summaries send bounded, recursively scrubbed event context to configured providers. Provider billing applies. Each provider has a ten-second deadline; failures preserve deterministic summaries. Up to ten pending contexts per agent are retained, favoring newer work.
 - Slow notification consumers are disconnected. An existing active socket or unrelated file at the configured path causes startup failure; it is preserved.
 - Daemon stdout is empty. Diagnostics go to stderr and, by default, rotating disk logs. `AGENT=1` selects compact output; displayed home paths fold to `~`. Metadata and orderly shutdown exit 0; argument, startup, runtime, and output errors exit 1.
@@ -62,6 +62,7 @@ Explicit flags override environment defaults.
 | `--token <token>` | — | `AGENT_STATUS_TOKEN` or development token | Operator authentication for ingest and internal controls. |
 | `--db <path>` | — | XDG data database | Shared SQLite database. |
 | `--notify-sock <path>` | — | XDG runtime notification socket | Local subscriber socket. |
+| `--retention-mode <mode>` | — | `AGENT_STATUS_RETENTION_MODE`, the database's last mode, or `observation` | `observation` expires history; `archival` keeps it. |
 | `--no-summarize[=true|false]` | — | `AGENT_STATUS_NO_SUMMARIZE=1` or false | Disable provider summaries; explicit false enables them. |
 | `--litellm-url <url>` | — | Provider URL environment settings | OpenAI-compatible base URL. |
 | `--litellm-key <key>` | — | Provider key environment settings | OpenAI-compatible API key. |

@@ -66,7 +66,8 @@ impl Daemon {
         let summary = Arc::new(Summarizer::new(options.summarizer).await?);
         startup(&summary);
         options.classifier.summarize = !summary.is_disabled();
-        let ingestion = Ingestion::open(&options.database, options.classifier)?;
+        let mut ingestion = Ingestion::open(&options.database, options.classifier)?;
+        let retention = ingestion.configure_retention(options.retention)?;
         let owner = Owner::start(ingestion)?;
         let publisher = match Publisher::bind(&options.notify_socket).await {
             Ok(publisher) => Arc::new(publisher),
@@ -80,6 +81,7 @@ impl Daemon {
             publisher.clone(),
             summary,
             options.token,
+            retention,
             Arc::new(herdr::Client::new(options.herdr_socket)),
         );
         if let Err(error) = receiver.load_tokens().await {
@@ -87,7 +89,7 @@ impl Daemon {
             owner.shutdown().await?;
             return Err(error.into());
         }
-        tracing::info!(addr=%address,db=%options.database.display(),notifySock=%options.notify_socket.display(),"server_starting");
+        tracing::info!(addr=%address,db=%options.database.display(),notifySock=%options.notify_socket.display(),retention=retention.as_str(),"server_starting");
         Ok(Self {
             listener,
             address,

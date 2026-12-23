@@ -57,6 +57,8 @@ pub fn open_reader(path: impl AsRef<Path>) -> Result<Connection> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("stored {0}")]
+    Retention(String),
     #[error("SQLite operation failed")]
     Sql(#[from] rusqlite::Error),
     #[error("enabling incremental auto-vacuum failed")]

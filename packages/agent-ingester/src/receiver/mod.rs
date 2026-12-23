@@ -7,7 +7,11 @@ use crate::{
     dispatch::Dispatcher, herdr, ingestion::Batch, notify::Publisher, owner::Owner,
     summarizer::Summarizer,
 };
-use agent_common::{local_focus::LocalFocus, machine, types::ServerEvent};
+use agent_common::{
+    local_focus::LocalFocus,
+    machine,
+    types::{Retention, ServerEvent},
+};
 use axum::{
     Router,
     extract::DefaultBodyLimit,
@@ -22,6 +26,7 @@ struct Inner {
     publisher: Arc<Publisher>,
     summaries: Dispatcher,
     token: String,
+    retention: Retention,
     local: LocalFocus,
     local_environment: Option<String>,
     focus: Arc<focus::Broker>,
@@ -37,6 +42,7 @@ impl Receiver {
         publisher: Arc<Publisher>,
         summarizer: Arc<Summarizer>,
         token: String,
+        retention: Retention,
         herdr: Arc<herdr::Client>,
     ) -> Self {
         Self::with_local_focus(
@@ -44,6 +50,7 @@ impl Receiver {
             publisher,
             summarizer,
             token,
+            retention,
             agent_watcher::Config::default(),
             herdr,
         )
@@ -54,6 +61,7 @@ impl Receiver {
         publisher: Arc<Publisher>,
         summarizer: Arc<Summarizer>,
         token: String,
+        retention: Retention,
         watcher: agent_watcher::Config,
         herdr: Arc<herdr::Client>,
     ) -> Self {
@@ -63,6 +71,7 @@ impl Receiver {
             publisher,
             summaries,
             token,
+            retention,
             local: LocalFocus::new(watcher, herdr),
             local_environment: machine::local_environment_id(),
             focus: Arc::default(),

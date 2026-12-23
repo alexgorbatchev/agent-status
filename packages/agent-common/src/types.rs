@@ -282,6 +282,37 @@ impl Serialize for ServerEvent {
         map.end()
     }
 }
+/// How long an ingester keeps history. It covers the whole database.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Retention {
+    /// Expire telemetry and inactive agents.
+    #[default]
+    Observation,
+    /// Keep everything.
+    Archival,
+}
+impl Retention {
+    /// The WebSocket upgrade response header that tells observers the active mode.
+    pub const HEADER: &'static str = "agent-status-retention";
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Observation => "observation",
+            Self::Archival => "archival",
+        }
+    }
+}
+impl std::str::FromStr for Retention {
+    type Err = String;
+    fn from_str(value: &str) -> Result<Self, String> {
+        match value {
+            "observation" => Ok(Self::Observation),
+            "archival" => Ok(Self::Archival),
+            _ => Err(format!(
+                "retention mode must be observation or archival, not {value:?}"
+            )),
+        }
+    }
+}
 /// Per-machine observer ingest credential metadata. The secret itself is never part of this record.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

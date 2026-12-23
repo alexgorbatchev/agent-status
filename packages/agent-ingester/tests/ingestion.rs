@@ -600,3 +600,64 @@ fn an_edited_record_replaces_its_usage_even_after_its_event_expired() {
         "{found:?}"
     );
 }
+
+#[test]
+fn an_archive_keeps_history_until_observation_is_requested_explicitly() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite");
+    let later = 1000 + read::LIVE_WINDOW_MS * 100;
+    let open = |requested, expected| {
+        let mut ingest = Ingestion::open(&path, Config::default()).unwrap();
+        assert_eq!(ingest.configure_retention(requested).unwrap(), expected);
+        ingest
+    };
+    let mut ingest = open(Some(Retention::Archival), Retention::Archival);
+    ingest
+        .process_frames(
+            "env",
+            &[frame(1, "turn_start"), frame(2, "run_exited")],
+            1002,
+        )
+        .unwrap();
+    ingest.prune(later).unwrap();
+    assert_eq!(stored(&ingest).len(), 2);
+    drop(ingest);
+
+    // Losing the setting in a redeploy must not delete the archive.
+    let mut ingest = open(None, Retention::Archival);
+    ingest.prune(later).unwrap();
+    assert_eq!(stored(&ingest).len(), 2);
+    drop(ingest);
+
+    let mut ingest = open(Some(Retention::Observation), Retention::Observation);
+    ingest.prune(later).unwrap();
+    assert!(stored(&ingest).is_empty());
+    assert!(read::agent(ingest.connection(), "agent", later).is_err());
+    drop(ingest);
+    open(None, Retention::Observation);
+}
+
+#[test]
+fn subagents_seen_before_a_restart_still_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite");
+    let child = |seq, id: &str| {
+        let mut frame = frame(seq, "thinking");
+        frame.subagent_id = Some(id.into());
+        frame
+    };
+    let mut ingest = Ingestion::open(&path, Config::default()).unwrap();
+    ingest
+        .process_frames(
+            "env",
+            &[child(1, "a"), child(2, "b"), frame(3, "run_exited")],
+            1003,
+        )
+        .unwrap();
+    drop(ingest);
+    let mut ingest = Ingestion::open(&path, Config::default()).unwrap();
+    let batch = ingest
+        .process_frames("env", &[child(4, "a"), child(5, "c")], 1005)
+        .unwrap();
+    assert_eq!(batch.updates[1].activity.subagent_count, 3);
+}

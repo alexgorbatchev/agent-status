@@ -1,3 +1,4 @@
+use agent_common::types::*;
 use agent_server::store::{Error, ReadStore};
 use agent_status_store::read::{self, AgentFilter};
 use std::{
@@ -160,5 +161,51 @@ async fn snapshot_queries_share_one_sqlite_transaction() {
     assert!(before.is_empty());
     assert!(after.is_empty());
     assert_eq!(store.snapshot(&cancel).await.unwrap().environments.len(), 1);
+    store.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_live_snapshot_leaves_out_archived_agents() {
+    std::fs::create_dir_all(".tmp").unwrap();
+    let directory = tempfile::tempdir_in(".tmp").unwrap();
+    let path = directory.path().join("state.db");
+    let mut writer = agent_status_store::open_writer(&path).unwrap();
+    let tx = writer.transaction().unwrap();
+    for (id, updated_at) in [("archived", 1), ("recent", i64::MAX)] {
+        let agent = AgentState {
+            id: id.into(),
+            session_id: id.into(),
+            harness: HarnessType::Codex,
+            environment: EnvironmentInfo {
+                id: "env".into(),
+                platform: "linux".into(),
+                ..Default::default()
+            },
+            activity: AgentActivity {
+                activity: ActivityState::Idle,
+                updated_at,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        agent_status_store::write::save_agent(&tx, &agent).unwrap();
+    }
+    tx.commit().unwrap();
+    let cancel = CancellationToken::new();
+    let store = ReadStore::open(&path, &cancel).await.unwrap();
+    let snapshot = store.snapshot(&cancel).await.unwrap();
+    assert_eq!(
+        snapshot
+            .agents
+            .iter()
+            .map(|a| a.id.as_str())
+            .collect::<Vec<_>>(),
+        ["recent"]
+    );
+    let archived = store
+        .query(&cancel, |tx| read::agent(tx, "archived", 2))
+        .await
+        .unwrap();
+    assert_eq!(archived.id, "archived");
     store.shutdown().await;
 }

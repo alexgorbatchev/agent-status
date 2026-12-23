@@ -67,6 +67,8 @@ fn invalid_values_and_write_failures_remain_typed_offline() {
         vec!["--idle-grace-period", "bad"],
         vec!["--idle-grace-period", "-1s"],
         vec!["--log-level", "verbose"],
+        vec!["--retention-mode", "forever"],
+        vec!["--retention-mode", ""],
     ] {
         let mut args = vec!["agent-ingester"];
         args.extend(path);
@@ -209,5 +211,42 @@ fn skill_install_help_and_existing_completion_work() {
         String::from_utf8(completion.stdout)
             .unwrap()
             .contains("complete ")
+    );
+}
+
+#[test]
+fn retention_mode_comes_from_the_flag_then_the_environment_and_rejects_unknown_values() {
+    use agent_common::types::Retention;
+    let mode = |args: &[&str], environment: Option<&str>| {
+        cli::parse_with_env(
+            std::iter::once("agent-ingester").chain(args.iter().copied()),
+            Mode::Agent,
+            &mut Vec::new(),
+            |name| {
+                (name == "AGENT_STATUS_RETENTION_MODE")
+                    .then(|| environment.map(Into::into))
+                    .flatten()
+            },
+            Paths::new(None),
+        )
+        .map(|action| match action {
+            Action::Serve(options) => options.retention,
+            Action::Printed => panic!("expected daemon options"),
+        })
+    };
+    assert_eq!(mode(&[], None).unwrap(), None);
+    assert_eq!(mode(&[], Some("")).unwrap(), None);
+    assert_eq!(
+        mode(&[], Some("archival")).unwrap(),
+        Some(Retention::Archival)
+    );
+    assert_eq!(
+        mode(&["--retention-mode", "observation"], Some("archival")).unwrap(),
+        Some(Retention::Observation)
+    );
+    let error = mode(&[], Some("archive")).err().unwrap().to_string();
+    assert!(
+        error.contains("AGENT_STATUS_RETENTION_MODE") && error.contains("observation or archival"),
+        "{error}"
     );
 }

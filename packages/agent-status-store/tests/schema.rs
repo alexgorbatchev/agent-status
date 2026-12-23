@@ -54,7 +54,7 @@ fn version_twelve_adds_ingest_tokens_to_fresh_and_version_eleven_databases() {
         fresh
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        14
+        15
     );
 
     // A version-eleven database is the current schema without the token table.
@@ -270,10 +270,10 @@ fn invalid_historical_usage_rolls_back_and_newer_schema_is_rejected() {
         9
     );
     assert!(db.prepare("SELECT * FROM usage_observations").is_err());
-    db.pragma_update(None, "user_version", 15).unwrap();
+    db.pragma_update(None, "user_version", 16).unwrap();
     assert!(matches!(
         migrate(&mut db),
-        Err(agent_status_store::Error::SchemaVersion(15))
+        Err(agent_status_store::Error::SchemaVersion(16))
     ));
 }
 

@@ -104,10 +104,14 @@ impl ReadStore {
     pub async fn snapshot(&self, cancel: &CancellationToken) -> Result<ServerEvent, Error> {
         self.query(cancel, |tx| {
             let at = now();
+            let filter = AgentFilter {
+                live_since: read::live_since(at),
+                ..Default::default()
+            };
             Ok(ServerEvent {
                 kind: "snapshot".into(),
                 at,
-                agents: read::agents(tx, &AgentFilter::default(), at)?,
+                agents: read::agents(tx, &filter, at)?,
                 environments: read::environments(tx, at)?,
                 ..Default::default()
             })

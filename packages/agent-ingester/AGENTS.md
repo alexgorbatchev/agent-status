@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 12:27
-last_modified: 2026-12-23 14:59
+last_modified: 2026-12-23 15:27
 status: current
 ---
 
@@ -19,6 +19,7 @@ status: current
 - Stored ingest tokens authenticate `/ws/ingest` only; internal routes accept only the operator token, and token management also rejects an empty operator token. Token responses send `Cache-Control: no-store`.
 - Refuse unknown ingest secrets from the in-memory active-digest set without owner-thread work. Load the set and apply creations, revocations, and connection registration on the owner thread in commit order; the database lookup stays authoritative, so revocation always closes connections it authenticated and admits no new ones.
 - Check an event's source identity inside the ingestion transaction, before classification. Acknowledge a duplicate without changing state, totals or notifications. For a new revision, remove the previous contribution before adding the new one. Never make this optional.
+- Expire history only in observation mode. Without an explicit setting, continue the mode saved in the database, and fail startup on an invalid one, so a lost or mistyped setting never deletes an archive.
 - Bind a WebSocket connection to its first environment identity. Preserve replay deduplication and observer generation semantics.
 - Read fresh rows for summaries, timers, reconciliation, and HTTP mutations. Apply all background updates atomically. Reject summaries from an old context generation or run.
 - Keep completion sticky until acknowledged, dismissed, or replaced by a new root turn. Attention states outrank BUSY; terminal/error events clear in-flight state.

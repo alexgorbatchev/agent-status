@@ -123,6 +123,7 @@ fn withdraw(activity: &mut AgentActivity, previous: &Contribution) {
 pub struct Ingestion {
     db: Connection,
     classifier: Classifier,
+    retention: Retention,
 }
 impl Ingestion {
     pub fn open(path: impl AsRef<Path>, config: Config) -> Result<Self> {
@@ -135,7 +136,21 @@ impl Ingestion {
         Self {
             db,
             classifier: Classifier::new(config),
+            retention: Retention::default(),
         }
+    }
+    /// Applies and saves a requested mode, or continues the one saved in the database.
+    pub fn configure_retention(&mut self, requested: Option<Retention>) -> Result<Retention> {
+        self.retention = match requested {
+            Some(mode) => {
+                let tx = self.db.transaction()?;
+                write::save_retention(&tx, mode)?;
+                tx.commit()?;
+                mode
+            }
+            None => read::retention(&self.db)?.unwrap_or_default(),
+        };
+        Ok(self.retention)
     }
     pub fn connection(&self) -> &Connection {
         &self.db
@@ -300,7 +315,12 @@ impl Ingestion {
                     .as_ref()
                     .map(|agent| (agent.activity.usage.clone(), total_cost(&agent.activity)))
                     .unwrap_or_default();
-                let seen = read::distinct_subagents(&tx, &frame.agent_id)?;
+                // Scans the agent's whole history, so only when restoring its state.
+                let seen = if self.classifier.tracks(&frame.agent_id) {
+                    Vec::new()
+                } else {
+                    read::distinct_subagents(&tx, &frame.agent_id)?
+                };
                 let outcome = self.classifier.process(existing, &frame, &seen, clock);
                 write::save_agent(&tx, &outcome.agent)?;
                 let contribution = contribution(&frame, &before, &outcome.agent.activity);
@@ -483,12 +503,16 @@ impl Ingestion {
         tx.commit()?;
         Ok(token)
     }
+    /// Expires old history in observation mode; an archive keeps everything.
     pub fn prune(&mut self, now: i64) -> Result<()> {
+        if self.retention == Retention::Archival {
+            return Ok(());
+        }
         let tx = self.db.transaction()?;
         write::prune(
             &tx,
             now.saturating_sub(48 * 3600 * 1000),
-            now.saturating_sub(30 * 24 * 3600 * 1000),
+            now.saturating_sub(read::LIVE_WINDOW_MS),
         )?;
         tx.commit()?;
         self.db.execute_batch("PRAGMA incremental_vacuum(1000)")?;

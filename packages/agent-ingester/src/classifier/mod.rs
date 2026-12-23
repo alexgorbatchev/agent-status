@@ -275,6 +275,10 @@ impl Classifier {
         }
         Outcome { agent, summary }
     }
+    /// Whether the next frame continues in-memory state rather than restoring it.
+    pub fn tracks(&self, id: &str) -> bool {
+        self.contexts.contains_key(id)
+    }
     /// Restores the classifier if the surrounding SQLite transaction fails.
     pub fn checkpoint(&self, id: &str) -> Checkpoint {
         Checkpoint(self.contexts.get(id).cloned())

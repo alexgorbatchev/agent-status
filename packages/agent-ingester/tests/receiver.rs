@@ -59,6 +59,7 @@ impl Fixture {
             publisher.clone(),
             summary,
             token.into(),
+            Retention::Archival,
             watcher,
             Arc::new(herdr::Client::new(dir.path().join("herdr.sock"))),
         );
@@ -91,7 +92,9 @@ impl Fixture {
         request
             .headers_mut()
             .insert("Authorization", format!("Bearer {bearer}").parse().unwrap());
-        Ok(connect_async(request).await?.0)
+        let (socket, response) = connect_async(request).await?;
+        assert_eq!(response.headers()[Retention::HEADER], "archival");
+        Ok(socket)
     }
     async fn shutdown(self) {
         self.stop().await;

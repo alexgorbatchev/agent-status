@@ -344,6 +344,7 @@ fn filters_groups_environment_updates_and_missing_agent_errors() {
         lifecycle: Some(LifecycleState::Running),
         activity: Some(ActivityState::Busy),
         hidden: Some(false),
+        live_since: None,
     };
     assert_eq!(read::agents(&db, &filter, 4000).unwrap().len(), 1);
     let groups = read::projects(&db, 4000).unwrap();
@@ -694,4 +695,69 @@ fn a_new_revision_replaces_its_event_and_old_revisions_stay_recognized() {
             .unwrap();
         assert_eq!(rows, 0, "{table}");
     }
+}
+
+#[test]
+fn live_views_leave_out_old_inactive_agents_but_keep_running_ones() {
+    let mut db = open_writer(":memory:").unwrap();
+    let now = read::LIVE_WINDOW_MS + 10_000;
+    let tx = db.transaction().unwrap();
+    for (id, updated_at, running) in [
+        ("recent", 10_000, false),
+        ("expired", 9_999, false),
+        ("running", 1, true),
+    ] {
+        let mut agent = fixture();
+        agent.id = id.into();
+        agent.session_id = id.into();
+        agent.activity.updated_at = updated_at;
+        agent.activity.cost = Some(CostInfo {
+            total: 1.0,
+            ..Default::default()
+        });
+        agent.activity.current_run = running.then(|| RunInfo {
+            id: "live-run".into(),
+            pid: 1,
+            started_at: 1,
+            ..Default::default()
+        });
+        write::save_agent(&tx, &agent).unwrap();
+    }
+    let status = read::status(&tx, now).unwrap();
+    assert_eq!(
+        (status.active_agent_count, status.total_fleet_spend),
+        (1, 2.0)
+    );
+    tx.commit().unwrap();
+    let ids = |agents: Vec<AgentState>| agents.into_iter().map(|a| a.id).collect::<Vec<_>>();
+    let live = read::AgentFilter {
+        live_since: read::live_since(now),
+        ..Default::default()
+    };
+    assert_eq!(
+        ids(read::agents(&db, &live, now).unwrap()),
+        ["recent", "running"]
+    );
+    let groups = read::projects(&db, now).unwrap();
+    assert_eq!(groups.iter().map(|g| g.agents.len()).sum::<usize>(), 2);
+    assert_eq!(
+        read::agents(&db, &Default::default(), now).unwrap().len(),
+        3
+    );
+    assert_eq!(read::agent(&db, "expired", now).unwrap().id, "expired");
+}
+
+#[test]
+fn retention_mode_is_saved_and_an_unknown_value_is_an_error() {
+    let mut db = open_writer(":memory:").unwrap();
+    assert_eq!(read::retention(&db).unwrap(), None);
+    for mode in [Retention::Archival, Retention::Observation] {
+        let tx = db.transaction().unwrap();
+        write::save_retention(&tx, mode).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(read::retention(&db).unwrap(), Some(mode));
+    }
+    db.execute("UPDATE settings SET value='forever'", [])
+        .unwrap();
+    assert!(read::retention(&db).is_err());
 }

@@ -240,3 +240,18 @@ fn ingest_tokens_use_camel_case_and_explicit_nulls() {
     );
     assert_eq!(serde_json::from_value::<IngestToken>(wire).unwrap(), token);
 }
+
+#[test]
+fn retention_modes_round_trip_and_unknown_names_are_rejected() {
+    use agent_common::types::Retention;
+    for mode in [Retention::Observation, Retention::Archival] {
+        assert_eq!(mode.as_str().parse(), Ok(mode));
+    }
+    assert_eq!(Retention::default(), Retention::Observation);
+    assert!(
+        "Archival"
+            .parse::<Retention>()
+            .unwrap_err()
+            .contains("Archival")
+    );
+}

@@ -4,7 +4,7 @@ description: Use when operating agent-ingester to receive, classify, persist, an
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 12:27
-  last_modified: 2026-12-23 14:59
+  last_modified: 2026-12-23 15:27
   status: current
 ---
 
@@ -37,6 +37,7 @@ Explicit flags override environment settings.
 | --token | string | development token | AGENT_STATUS_TOKEN overrides default; operator credential. An empty explicit token disables auth on internal agent controls only; token management then always returns 401. |
 | --db | string | empty | Runtime default: XDG_DATA_HOME/agent-status/agent-status.db, then ~/.local/share/agent-status/agent-status.db. |
 | --notify-sock | string | empty | Runtime default: XDG_RUNTIME_DIR/agent-status/notify.sock, then the system /tmp directory's agent-status/notify.sock. |
+| --retention-mode | string | empty | AGENT_STATUS_RETENTION_MODE overrides default; `observation` or `archival`, anything else fails startup. Empty continues the mode saved in the database, or observation for a new one. |
 | --no-summarize | bool | false | AGENT_STATUS_NO_SUMMARIZE=1 disables summaries; --no-summarize=false re-enables them. |
 | --litellm-url | string | empty | LITELLM_BASE_URL, then OPENAI_BASE_URL; OpenAI-compatible base URL. |
 | --litellm-key | string | empty | LITELLM_API_KEY, then LITELLM_KEY, then OPENAI_API_KEY. |
@@ -90,7 +91,12 @@ The notification socket streams newline-delimited JSON: `hello`, then `environme
 `agent_upsert` and `log_append`; slow readers are disconnected. Events carry a source identity, so a
 resent event is acknowledged but stored and counted once, even after its telemetry expired. This has
 no setting. Events from older observers, and those stored before the upgrade, cannot be matched.
-Hourly cleanup prunes telemetry older than 48h and agents older than 30d.
+
+Observation mode deletes telemetry older than 48h and agents idle for 30d every hour. Archival mode
+deletes neither. The database remembers its mode, so dropping the setting does not expire an archive.
+Explicitly starting an archive with `observation` permanently deletes its old history at the next
+cleanup, within an hour. The dashboard shows running agents and those active in the last 30d in both
+modes. The `/ws/ingest` upgrade response reports the mode in an `agent-status-retention` header.
 
 ## Summaries, focus and logging
 

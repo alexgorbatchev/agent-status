@@ -2,14 +2,14 @@ use super::*;
 use crate::{ingestion, owner};
 use agent_common::{
     focus::{MAX_MESSAGE_BYTES, MAX_TARGETS, Outcome},
-    types::{IngesterMessage, ObserverMessage},
+    types::{IngesterMessage, ObserverMessage, Retention},
 };
 use axum::{
     extract::{
         State, WebSocketUpgrade,
         ws::{Message, WebSocket, rejection::WebSocketUpgradeRejection},
     },
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
@@ -41,14 +41,20 @@ pub(super) async fn upgrade(
         Err(rejection) => return rejection.into_response(),
     };
     let guard = receiver.0.connections.token();
-    upgrade
+    let retention = receiver.0.retention;
+    let mut response = upgrade
         .max_message_size(64 * 1024 * 1024)
         .max_frame_size(64 * 1024 * 1024)
         .on_failed_upgrade(|error| tracing::debug!(%error,"WebSocket upgrade failed"))
         .on_upgrade(move |socket| async move {
             let _guard = guard;
             receiver.connection(socket, principal).await
-        })
+        });
+    response.headers_mut().insert(
+        Retention::HEADER,
+        HeaderValue::from_static(retention.as_str()),
+    );
+    response
 }
 #[derive(Default)]
 struct Session {

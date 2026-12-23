@@ -62,6 +62,8 @@ The backend starts the ingester before the read-only API server. Mount a named v
 
 Set `AGENT_STATUS_TOKEN` to a private ingester operator token. `AGENT_STATUS_INGESTER_TOKEN` defaults to that token and must match it when set. The API forwards this credential internally for writes and token management. The API expects an authenticated reverse proxy by default. For direct API clients, `AGENT_STATUS_SERVER_TOKEN` enables separate client bearer authentication. Set optional provider keys as described in the [ingester guide](packages/agent-ingester/README.md).
 
+To keep all history, set `AGENT_STATUS_RETENTION_MODE=archival`. The default, `observation`, deletes telemetry after 48 hours and idle agents after 30 days. The database remembers `archival` if the variable is later missing. Explicitly setting `observation` on an archive permanently deletes its old history within an hour, so back up `/data` first.
+
 For a local run, bind the ports to loopback and set `AGENT_STATUS_TOKEN` in your shell before starting the backend.
 
 ```sh

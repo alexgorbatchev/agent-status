@@ -4,6 +4,7 @@ use crate::{
     config::{Paths, duration, nonempty},
     summarizer::{self, DisableSource},
 };
+use agent_common::types::Retention;
 use clap::{Arg, ArgAction, Command, parser::ValueSource};
 use cli_command_kit::{HelpOptions, Mode};
 use std::{
@@ -26,6 +27,8 @@ pub struct Options {
     pub addr: String,
     pub token: String,
     pub database: PathBuf,
+    /// Absent continues the mode saved in the database.
+    pub retention: Option<Retention>,
     pub notify_socket: PathBuf,
     pub herdr_socket: PathBuf,
     pub classifier: classifier::Config,
@@ -111,6 +114,12 @@ pub fn command(mode: Mode) -> Command {
                 .allow_hyphen_values(true)
                 .value_parser(duration)
                 .help("Grace period before BUSY transitions to IDLE on turn end"),
+        )
+        .arg(
+            Arg::new("retention-mode")
+                .long("retention-mode")
+                .value_parser(|value: &str| value.parse::<Retention>().map(|_| value.to_string()))
+                .help("observation expires history, archival keeps it; defaults to the database's last mode, then observation"),
         )
         .arg(
             Arg::new("log-level")
@@ -230,6 +239,19 @@ pub fn parse_with_env(
             Err(error) => tracing::error!(raw=%value,%error,"invalid_idle_grace_period"),
         }
     }
+    let retention = match matches.get_one::<String>("retention-mode") {
+        Some(mode) => Some(mode.parse().expect("the argument parser checked the mode")),
+        // An unreadable setting must not fall back to a mode that deletes history.
+        None => nonempty(&lookup, "AGENT_STATUS_RETENTION_MODE")
+            .map(|value| value.parse())
+            .transpose()
+            .map_err(|error: String| {
+                root.error(
+                    clap::error::ErrorKind::InvalidValue,
+                    format!("AGENT_STATUS_RETENTION_MODE: {error}"),
+                )
+            })?,
+    };
     let summarizer = summarizer::Config::from_lookup(disabled, |environment| {
         let override_flag = match environment {
             "LITELLM_BASE_URL" | "OPENAI_BASE_URL" => Some("litellm-url"),
@@ -258,6 +280,7 @@ pub fn parse_with_env(
         } else {
             paths.notify_socket(&lookup)
         },
+        retention,
         herdr_socket: paths.herdr_socket(&lookup),
         classifier: classifier::Config {
             idle_grace,
