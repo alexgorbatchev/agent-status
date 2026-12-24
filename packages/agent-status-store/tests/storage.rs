@@ -760,3 +760,79 @@ fn retention_mode_is_saved_and_an_unknown_value_is_an_error() {
         .unwrap();
     assert!(read::retention(&db).is_err());
 }
+
+#[test]
+fn a_shared_session_lists_its_suppliers_open_copies_and_credentials_by_environment() {
+    let mut db = open_writer(":memory:").unwrap();
+    let mut agent = fixture();
+    agent.harness = HarnessType::Codex;
+    agent.session_id = "0199c0de-1111-7222-8333-444455556666".into();
+    let server = EnvironmentInfo {
+        id: "server".into(),
+        platform: "linux".into(),
+        last_heartbeat_at: 1000,
+        ..Default::default()
+    };
+    let frame = |timestamp| TelemetryFrame {
+        env_id: "server".into(),
+        harness: HarnessType::Codex,
+        session_id: agent.session_id.clone(),
+        event_type: "run_started".into(),
+        timestamp,
+        ..Default::default()
+    };
+    let tx = db.transaction().unwrap();
+    assert_eq!(read::shared_session(&tx, &frame(1)).unwrap(), None);
+    write::save_agent(&tx, &agent).unwrap();
+    assert_eq!(
+        read::shared_session(&tx, &frame(1)).unwrap().as_deref(),
+        Some(agent.id.as_str())
+    );
+    let mut short = frame(1);
+    short.session_id = "session".into();
+    assert_eq!(read::shared_session(&tx, &short).unwrap(), None);
+
+    write::add_session_source(&tx, &agent.id, &server).unwrap();
+    write::add_session_source(&tx, &agent.id, &server).unwrap();
+    assert_eq!(
+        read::agent(&tx, &agent.id, 1000)
+            .unwrap()
+            .source_environments,
+        ["env", "server"]
+    );
+    let open = |tx: &rusqlite::Transaction<'_>, environment: &str, now| {
+        read::open_copy(tx, &agent.id, environment, now).unwrap()
+    };
+    assert_eq!(open(&tx, "env", 1000), None);
+    write::save_open_copy(&tx, &agent.id, "server", Some(&frame(5))).unwrap();
+    let found = open(&tx, "env", 1000).unwrap();
+    assert_eq!(
+        (found.timestamp, found.environment.last_heartbeat_at),
+        (5, 1000)
+    );
+    assert_eq!(open(&tx, "server", 1000), None);
+    assert_eq!(
+        open(&tx, "env", 100_000),
+        None,
+        "the machine stopped reporting"
+    );
+    write::save_open_copy(&tx, &agent.id, "server", None).unwrap();
+    assert_eq!(open(&tx, "env", 1000), None);
+
+    for (id, secret) in [("a", "one"), ("b", "two")] {
+        write::create_ingest_token(&tx, id, id, secret, 1).unwrap();
+    }
+    assert!(write::bind_focus_token(&tx, &agent.id, "a").unwrap());
+    agent.environment = server.clone();
+    write::save_agent(&tx, &agent).unwrap();
+    assert_eq!(read::focus_token(&tx, &agent.id).unwrap(), None);
+    assert!(write::bind_focus_token(&tx, &agent.id, "b").unwrap());
+    agent.environment = fixture().environment;
+    write::save_agent(&tx, &agent).unwrap();
+    assert_eq!(
+        read::focus_token(&tx, &agent.id).unwrap().as_deref(),
+        Some("a")
+    );
+    assert!(!write::bind_focus_token(&tx, &agent.id, "b").unwrap());
+    tx.commit().unwrap();
+}

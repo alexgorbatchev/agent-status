@@ -38,16 +38,17 @@ pub fn save_cursor(tx: &Transaction<'_>, environment: &str, sequence: i64) -> Re
     Ok(())
 }
 
-/// Claims a new focus binding or replaces a revoked credential. A currently active
-/// binding survives reconnects, restarts, and changes to the agent's current run.
+/// Claims a new focus binding where the agent runs now, or replaces a revoked credential. A
+/// currently active binding survives reconnects, restarts, and changes to the current run.
 pub fn bind_focus_token(tx: &Transaction<'_>, agent: &str, token: &str) -> Result<bool> {
     if let Some(active) = read::focus_token(tx, agent)? {
         return Ok(active == token);
     }
     Ok(tx.execute(
-        "INSERT INTO agent_focus_tokens(agent_id,token_id)
-        SELECT ?1,id FROM ingest_tokens WHERE id=?2 AND revoked_at IS NULL
-        ON CONFLICT(agent_id) DO UPDATE SET token_id=excluded.token_id
+        "INSERT INTO agent_focus_tokens(agent_id,environment_id,token_id)
+        SELECT a.id,a.environment_id,t.id FROM agents a JOIN ingest_tokens t
+            ON t.id=?2 AND t.revoked_at IS NULL WHERE a.id=?1
+        ON CONFLICT(agent_id,environment_id) DO UPDATE SET token_id=excluded.token_id
         WHERE EXISTS(
             SELECT 1 FROM ingest_tokens WHERE id=agent_focus_tokens.token_id AND revoked_at IS NOT NULL
         )",
@@ -69,11 +70,19 @@ pub fn add_session_source(
     Ok(())
 }
 
-/// Ends the previous environment's run and releases its focus binding, so the environment that
-/// continues the session can own both.
-pub fn release_session(tx: &Transaction<'_>, agent: &str, ended_at: i64) -> Result<()> {
-    end_current_run(tx, agent, ended_at)?;
-    tx.execute("DELETE FROM agent_focus_tokens WHERE agent_id=?", [agent])?;
+/// Remembers a process that has the session open in an environment that is not running it, or
+/// forgets it.
+pub fn save_open_copy(
+    tx: &Transaction<'_>,
+    agent: &str,
+    environment: &str,
+    frame: Option<&TelemetryFrame>,
+) -> Result<()> {
+    let frame = frame.map(serde_json::to_string).transpose()?;
+    tx.execute(
+        "UPDATE agent_environments SET open_frame=? WHERE agent_id=? AND environment_id=?",
+        params![frame, agent, environment],
+    )?;
     Ok(())
 }
 

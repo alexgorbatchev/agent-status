@@ -158,12 +158,13 @@ fn scan_agent(row: &Row<'_>, now: i64) -> Result<AgentState> {
     })
 }
 
-/// The active credential allowed to receive focus requests for this agent.
+/// The active credential allowed to receive focus requests where this agent runs now.
 pub fn focus_token(db: &Connection, agent: &str) -> Result<Option<String>> {
     Ok(db
         .query_row(
-            "SELECT token_id FROM agent_focus_tokens JOIN ingest_tokens ON id=token_id
-        WHERE agent_id=? AND revoked_at IS NULL",
+            "SELECT f.token_id FROM agent_focus_tokens f JOIN ingest_tokens t ON t.id=f.token_id
+        JOIN agents a ON a.id=f.agent_id AND a.environment_id=f.environment_id
+        WHERE f.agent_id=? AND t.revoked_at IS NULL",
             [agent],
             |row| row.get(0),
         )
@@ -308,6 +309,42 @@ pub fn distinct_subagents(db: &Connection, id: &str) -> Result<Vec<String>> {
         .query_map([id],|row|row.get(0))?.collect::<std::result::Result<_,_>>()?)
 }
 
+/// The most recently recorded process that has the session open outside `environment`, on a
+/// machine that is still reporting. Its environment details are current.
+pub fn open_copy(
+    db: &Connection,
+    agent: &str,
+    environment: &str,
+    now: i64,
+) -> Result<Option<TelemetryFrame>> {
+    let frames = db
+        .prepare(
+            "SELECT open_frame FROM agent_environments
+            WHERE agent_id=? AND environment_id!=? AND open_frame IS NOT NULL",
+        )?
+        .query_map([agent, environment], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let environments = environments(db, now)?;
+    let mut newest: Option<TelemetryFrame> = None;
+    for frame in frames {
+        let mut frame: TelemetryFrame = serde_json::from_str(&frame)?;
+        let Some(environment) = environments
+            .iter()
+            .find(|environment| environment.id == frame.env_id && !environment.is_stale)
+        else {
+            continue;
+        };
+        frame.environment = environment.clone();
+        if newest
+            .as_ref()
+            .is_none_or(|other| other.timestamp < frame.timestamp)
+        {
+            newest = Some(frame);
+        }
+    }
+    Ok(newest)
+}
+
 /// The agent that already holds a globally unique session, whichever environment supplied it.
 pub fn shared_session(db: &Connection, frame: &TelemetryFrame) -> Result<Option<String>> {
     if !is_global_session_id(&frame.harness, &frame.session_id) {
@@ -328,6 +365,7 @@ pub struct StoredSource {
     /// The frame's revision was already applied, or another copy supplied a newer one.
     pub is_duplicate: bool,
     pub revision: Option<String>,
+    pub updated_at: Option<i64>,
     pub event_id: i64,
     pub contribution: crate::write::Contribution,
     pub observations: Vec<String>,
@@ -342,7 +380,8 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
             "SELECT revision,event_id,usage_json,cost_usd,observations_json,
             revision IS ?4 OR EXISTS(SELECT 1 FROM superseded_revisions r WHERE r.agent_id=?1
                 AND r.subagent_id=?2 AND r.source_id=?3 AND r.revision=?4)
-                OR COALESCE(updated_at>?5,0)
+                OR COALESCE(updated_at>?5,0),
+            updated_at
             FROM event_sources WHERE agent_id=?1 AND subagent_id=?2 AND source_id=?3",
         )?
         .query_row(
@@ -361,14 +400,16 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
                     row.get(3)?,
                     row.get::<_, String>(4)?,
                     row.get(5)?,
+                    row.get(6)?,
                 ))
             },
         )
         .optional()?;
     row.map(
-        |(revision, event_id, usage, cost, observations, is_duplicate)| {
+        |(revision, event_id, usage, cost, observations, is_duplicate, updated_at)| {
             Ok(StoredSource {
                 is_duplicate,
+                updated_at,
                 observations: serde_json::from_str(&observations)?,
                 revision,
                 event_id,

@@ -106,13 +106,18 @@ impl Broker {
 
 impl Connection {
     pub fn is_current(&self, environment: &str, request: &Request) -> bool {
-        let id = request.session.agent_id(environment);
-        self.broker.lock().get(&id).is_some_and(|route| {
-            route.generation == self.generation
-                && route.target.run_id == request.run_id
-                && route.target.session == request.session
-                && !self.revoked.is_cancelled()
-        })
+        // A session copied from another environment keeps the ID that environment gave it.
+        let routes = self.broker.lock();
+        self.agents
+            .iter()
+            .filter_map(|id| routes.get(id))
+            .any(|route| {
+                route.generation == self.generation
+                    && route.target.environment == environment
+                    && route.target.run_id == request.run_id
+                    && route.target.session == request.session
+                    && !self.revoked.is_cancelled()
+            })
     }
 
     pub fn grant(&mut self, grants: Vec<FocusGrant>) {
@@ -120,7 +125,10 @@ impl Connection {
         for grant in grants {
             let target = grant.target;
             let existing = routes.get(&target.agent_id);
-            if existing.is_some_and(|route| route.generation > self.generation) {
+            // A newer connection keeps its route unless the session moved to this environment.
+            if existing.is_some_and(|route| {
+                route.generation > self.generation && route.target.environment == target.environment
+            }) {
                 continue;
             }
             let process_started_at = grant.process_started_at.or_else(|| {

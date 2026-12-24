@@ -13,7 +13,10 @@ use agent_status_store::{
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    path::Path,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -95,17 +98,59 @@ enum Role {
     Ignored,
 }
 impl Role {
-    fn of_copy(agent: &AgentState, frame: &TelemetryFrame) -> Self {
+    fn of_copy(agent: &AgentState, frame: &TelemetryFrame, is_edit: bool) -> Self {
         let is_running =
             agent.activity.lifecycle == LifecycleState::Running && !agent.environment.is_stale;
         match frame.event_type.as_str() {
             "run_exited" => Self::Ignored,
             "run_started" if is_running => Self::Ignored,
             "run_started" => Self::Successor,
-            _ if frame.timestamp >= agent.activity.updated_at => Self::Successor,
+            // Another copy of a record we have is not new activity.
+            _ if !is_edit && frame.timestamp >= agent.activity.updated_at => Self::Successor,
             _ => Self::Archive,
         }
     }
+}
+/// Drops what described the previous environment's processes. A turn end finishes a turn whose
+/// start this session already recorded.
+fn hand_over(activity: &mut AgentActivity, frame: &TelemetryFrame) {
+    // `run_started` opens its own run.
+    activity.current_run =
+        (frame.event_type != "run_started").then(|| classifier::run(frame, frame.timestamp));
+    activity.lifecycle = LifecycleState::Running;
+    activity.activity = if frame.event_type == "turn_end" {
+        ActivityState::Busy
+    } else {
+        ActivityState::Idle
+    };
+    activity.active_subagents.clear();
+    activity.active_tool = None;
+    activity.active_target = None;
+    activity.active_tool_started_at = None;
+    activity.question = None;
+    activity.rate_limit_reset_at = None;
+    activity.retry_after_seconds = None;
+}
+/// The previous environment's process, if it still has the session open.
+fn open_frame(agent: &AgentState, successor: &TelemetryFrame) -> Option<TelemetryFrame> {
+    let run = agent.activity.current_run.as_ref()?;
+    (agent.activity.lifecycle == LifecycleState::Running && !agent.environment.is_stale).then(
+        || TelemetryFrame {
+            version: successor.version.clone(),
+            env_id: agent.environment.id.clone(),
+            environment: agent.environment.clone(),
+            agent_id: agent.id.clone(),
+            session_id: agent.session_id.clone(),
+            pid: run.pid,
+            harness: agent.harness.clone(),
+            harness_version: run.harness_version.clone(),
+            project: agent.project.clone(),
+            workspace: agent.workspace.clone(),
+            timestamp: run.started_at,
+            event_type: "run_started".into(),
+            ..Default::default()
+        },
+    )
 }
 fn find_agent(db: &Connection, id: &str, now: i64) -> Result<Option<AgentState>> {
     match read::agent(db, id, now) {
@@ -304,18 +349,24 @@ impl Ingestion {
                 ..Default::default()
             };
             let mut grants = BTreeMap::new();
-            for frame in frames {
-                if frame.seq <= batch.up_to {
-                    continue;
+            // The flag marks a process another environment opened earlier and still has open.
+            let mut queue: VecDeque<_> =
+                frames.iter().map(|frame| (frame.clone(), false)).collect();
+            while let Some((mut frame, is_reopened)) = queue.pop_front() {
+                let owner = frame.env_id.clone();
+                let environment = if is_reopened { &owner } else { environment };
+                if !is_reopened {
+                    if frame.seq <= batch.up_to {
+                        continue;
+                    }
+                    if frame.timestamp == 0 {
+                        frame.timestamp = clock;
+                    }
+                    frame.environment.id = environment.into();
+                    // The ingestion connection's heartbeat is authoritative, not a transcript's event time.
+                    frame.environment.last_heartbeat_at = clock;
+                    frame.environment.is_stale = false;
                 }
-                let mut frame = frame.clone();
-                if frame.timestamp == 0 {
-                    frame.timestamp = clock;
-                }
-                frame.environment.id = environment.into();
-                // The ingestion connection's heartbeat is authoritative, not a transcript's event time.
-                frame.environment.last_heartbeat_at = clock;
-                frame.environment.is_stale = false;
                 let own_id = Session {
                     session_id: frame.session_id.clone(),
                     harness: frame.harness.clone(),
@@ -337,8 +388,10 @@ impl Ingestion {
                         self.classifier.checkpoint(&frame.agent_id),
                     );
                 }
+                let stored = read::event_source(&tx, &frame)?;
                 let mut role = Role::Owner;
-                if let Some(agent) = &existing {
+                let mut is_duplicate = stored.as_ref().is_some_and(|stored| stored.is_duplicate);
+                if let Some(agent) = &mut existing {
                     if agent.environment.id != environment {
                         if agent.session_id != frame.session_id
                             || agent.harness != frame.harness
@@ -346,17 +399,30 @@ impl Ingestion {
                         {
                             return Err(Error::Identity);
                         }
-                        role = Role::of_copy(agent, &frame);
+                        role = if is_reopened {
+                            Role::Successor
+                        } else {
+                            Role::of_copy(agent, &frame, stored.is_some())
+                        };
+                        // Without both times, nothing shows that this copy's version is newer.
+                        is_duplicate |= stored.as_ref().is_some_and(|stored| {
+                            let sent = frame.source.as_ref().and_then(|source| source.updated_at);
+                            stored.updated_at.is_none() || sent <= stored.updated_at
+                        });
                     }
-                    write::add_session_source(&tx, &frame.agent_id, &frame.environment)?;
+                    write::add_session_source(&tx, &agent.id, &frame.environment)?;
+                    if !agent.source_environments.iter().any(|id| id == environment) {
+                        agent.source_environments.push(environment.into());
+                        agent.source_environments.sort();
+                    }
                 }
                 if role == Role::Ignored {
-                    batch.up_to = frame.seq;
-                    continue;
+                    let opened = (frame.event_type == "run_started").then_some(&frame);
+                    write::save_open_copy(&tx, &frame.agent_id, environment, opened)?;
                 }
-                let stored = read::event_source(&tx, &frame)?;
-                if stored.as_ref().is_some_and(|stored| stored.is_duplicate) {
-                    // Replayed under a new sequence number: acknowledge it and change nothing.
+                if role == Role::Ignored || is_duplicate {
+                    // Acknowledge it and change nothing. A duplicate can be a replay under a new
+                    // sequence number or a copy from another environment.
                     batch.up_to = frame.seq;
                     continue;
                 }
@@ -366,11 +432,19 @@ impl Ingestion {
                 if role == Role::Successor
                     && let Some(agent) = &mut existing
                 {
-                    write::release_session(&tx, &agent.id, clock)?;
-                    // `run_started` opens its own run.
-                    agent.activity.current_run = (frame.event_type != "run_started")
-                        .then(|| classifier::run(&frame, frame.timestamp));
-                    agent.activity.lifecycle = LifecycleState::Running;
+                    if let Some(left_open) = open_frame(agent, &frame) {
+                        write::save_open_copy(
+                            &tx,
+                            &agent.id,
+                            &agent.environment.id,
+                            Some(&left_open),
+                        )?;
+                    }
+                    write::save_open_copy(&tx, &agent.id, environment, None)?;
+                    write::end_current_run(&tx, &agent.id, clock)?;
+                    hand_over(&mut agent.activity, &frame);
+                    // In-memory state describes the previous environment's processes.
+                    self.classifier.remove(&agent.id);
                 }
                 let before = existing
                     .as_ref()
@@ -399,6 +473,7 @@ impl Ingestion {
                 let contribution = contribution(&frame, &before, &outcome.agent.activity);
                 write::record_event(&tx, &frame, &contribution)?;
                 if let Some(token) = focus_token
+                    && !is_reopened
                     && grants.len() < focus::MAX_TARGETS
                     && frame.subagent_id.is_none()
                     && let Some(target) = FocusTarget::from_agent(&outcome.agent)
@@ -418,6 +493,14 @@ impl Ingestion {
                     );
                 }
                 batch.up_to = frame.seq;
+                if frame.event_type == "run_exited"
+                    && role == Role::Owner
+                    && let Some(mut open) =
+                        read::open_copy(&tx, &frame.agent_id, environment, clock)?
+                {
+                    open.seq = frame.seq;
+                    queue.push_front((open, true));
+                }
                 batch.updates.push(outcome.agent);
                 batch.events.push(frame);
                 batch.summaries.extend(outcome.summary);

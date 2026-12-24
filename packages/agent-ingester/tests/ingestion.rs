@@ -1104,3 +1104,184 @@ fn a_failed_batch_from_a_copy_restores_the_shared_live_state() {
         Some(true)
     );
 }
+
+#[test]
+fn a_handover_drops_the_previous_machines_subagents_and_tools() {
+    for restart in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.sqlite");
+        let mut ingest = Ingestion::open(&path, Config::default()).unwrap();
+        let mut child = copy("laptop", 2, "tool_call", "2", 1100);
+        child.subagent_id = Some("child".into());
+        child.data.tool_name = Some("Bash".into());
+        let mut call = copy("laptop", 3, "tool_call", "3", 1200);
+        call.data.tool_name = Some("Read".into());
+        ingest
+            .process_frames(
+                "laptop",
+                &[copy("laptop", 1, "turn_start", "1", 1000), child, call],
+                1200,
+            )
+            .unwrap();
+        if restart {
+            drop(ingest);
+            ingest = Ingestion::open(&path, Config::default()).unwrap();
+        }
+        let later = 100_000;
+        ingest
+            .process_frames(
+                "server",
+                &[copy("server", 1, "run_started", "", later)],
+                later,
+            )
+            .unwrap();
+        let opened = shared(&ingest).activity;
+        assert_eq!(opened.activity, ActivityState::Idle, "restart: {restart}");
+        assert_eq!(
+            (opened.active_tool, opened.active_subagents.len()),
+            (None, 0)
+        );
+        ingest
+            .process_frames(
+                "server",
+                &[
+                    copy("server", 2, "turn_start", "4", later + 1),
+                    copy("server", 3, "turn_end", "5", later + 2),
+                ],
+                later + 2,
+            )
+            .unwrap();
+        ingest.tick(later + 60_000).unwrap();
+        let finished = shared(&ingest).activity;
+        assert_eq!(finished.activity, ActivityState::Idle, "restart: {restart}");
+        assert_eq!(finished.has_unseen_completion, Some(true));
+        assert_eq!(finished.subagent_count, 1);
+    }
+}
+
+#[test]
+fn a_session_stays_open_while_any_machine_still_has_it_open() {
+    let mut ingest = ingester();
+    ingest
+        .process_frames(
+            "laptop",
+            &[copy("laptop", 1, "run_started", "", 1000)],
+            1000,
+        )
+        .unwrap();
+    ingest
+        .process_frames(
+            "server",
+            &[copy("server", 1, "run_started", "", 1100)],
+            1100,
+        )
+        .unwrap();
+    assert_eq!(shared(&ingest).environment.id, "laptop");
+    let batch = ingest
+        .process_frames("laptop", &[copy("laptop", 2, "run_exited", "", 1200)], 1200)
+        .unwrap();
+    assert_eq!(batch.up_to, 2);
+    assert_eq!(batch.updates.len(), 2);
+    let agent = shared(&ingest);
+    assert_eq!(
+        (agent.environment.id.as_str(), agent.workspace.cwd.as_str()),
+        ("server", "/server")
+    );
+    assert_eq!(agent.activity.lifecycle, LifecycleState::Running);
+    assert_eq!(agent.activity.current_run.unwrap().pid, 34);
+
+    // The laptop opens it again and continues, then closes it. The server still has it open.
+    ingest
+        .process_frames(
+            "laptop",
+            &[
+                copy("laptop", 3, "run_started", "", 1300),
+                copy("laptop", 4, "turn_start", "1", 1400),
+            ],
+            1400,
+        )
+        .unwrap();
+    assert_eq!(shared(&ingest).environment.id, "laptop");
+    ingest
+        .process_frames("laptop", &[copy("laptop", 5, "run_exited", "", 1500)], 1500)
+        .unwrap();
+    assert_eq!(shared(&ingest).environment.id, "server");
+    ingest
+        .process_frames("server", &[copy("server", 2, "run_exited", "", 1600)], 1600)
+        .unwrap();
+    assert_eq!(shared(&ingest).activity.lifecycle, LifecycleState::Exited);
+
+    // A machine that stopped reporting cannot be trusted to still have it open.
+    let mut ingest = ingester();
+    ingest
+        .process_frames(
+            "laptop",
+            &[copy("laptop", 1, "run_started", "", 1000)],
+            1000,
+        )
+        .unwrap();
+    ingest
+        .process_frames(
+            "server",
+            &[copy("server", 1, "run_started", "", 1100)],
+            1100,
+        )
+        .unwrap();
+    ingest.heartbeat("laptop", 90_000, 0).unwrap();
+    ingest
+        .process_frames(
+            "laptop",
+            &[copy("laptop", 2, "run_exited", "", 90_000)],
+            90_000,
+        )
+        .unwrap();
+    assert_eq!(shared(&ingest).activity.lifecycle, LifecycleState::Exited);
+}
+
+#[test]
+fn another_copy_of_a_known_record_never_takes_over_and_needs_proof_that_it_is_newer() {
+    let edited = |environment: &str, seq, revision: &str, updated_at| {
+        let mut frame = copy(environment, seq, "agent_message", "part", 1000);
+        let source = frame.source.as_mut().unwrap();
+        source.revision = Some(revision.into());
+        source.updated_at = updated_at;
+        frame.data.content = Some(revision.into());
+        frame
+    };
+    for (first, second, expected) in [
+        (Some(900), Some(900), "first"),
+        (None, Some(800), "first"),
+        (Some(900), None, "first"),
+        (Some(900), Some(950), "second"),
+    ] {
+        let mut ingest = ingester();
+        ingest
+            .process_frames("laptop", &[edited("laptop", 1, "first", first)], 1000)
+            .unwrap();
+        ingest
+            .process_frames("server", &[edited("server", 1, "second", second)], 1000)
+            .unwrap();
+        assert_eq!(
+            history(&ingest)[0].data.content.as_deref(),
+            Some(expected),
+            "{first:?} {second:?}"
+        );
+        assert_eq!(shared(&ingest).environment.id, "laptop");
+    }
+}
+
+#[test]
+fn an_update_from_a_new_copy_lists_its_environment() {
+    let mut ingest = ingester();
+    ingest
+        .process_frames("laptop", &turn("laptop", 1), 1100)
+        .unwrap();
+    let batch = ingest
+        .process_frames(
+            "server",
+            &[copy("server", 1, "turn_start", "3", 1200)],
+            1200,
+        )
+        .unwrap();
+    assert_eq!(batch.updates[0].source_environments, ["laptop", "server"]);
+}

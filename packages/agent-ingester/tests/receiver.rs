@@ -1255,3 +1255,75 @@ async fn idle_presence_recovers_after_database_restart_and_rotates_only_after_re
     assert_eq!(result.await.unwrap().status(), 200);
     fixture.shutdown().await;
 }
+
+#[tokio::test]
+async fn focus_follows_a_copied_session_and_each_machine_keeps_its_own_credential() {
+    let session = "0199c0de-1111-7222-8333-444455556666";
+    let send = async |socket: &mut Socket, environment: &str, seq: i64, event: &str, pid: i64| {
+        let mut event = frame(seq, event);
+        event.env_id = environment.into();
+        event.environment.id = environment.into();
+        event.session_id = session.into();
+        event.agent_id = format!("{environment}:pi:{session}");
+        event.pid = pid;
+        send_json(
+            socket,
+            json!({"type":"frames","envId":environment,"frames":[event]}),
+        )
+        .await;
+        assert_eq!(message(socket).await["type"], "ack");
+    };
+    let focus = |fixture: &Fixture| {
+        let url = format!(
+            "{}/api/v1/internal/agents/laptop:pi:{session}/focus",
+            fixture.url
+        );
+        tokio::spawn(async move {
+            let client = reqwest::Client::new();
+            client
+                .post(url)
+                .bearer_auth("fixture-token")
+                .send()
+                .await
+                .unwrap()
+        })
+    };
+    for server_connects_first in [false, true] {
+        let fixture = Fixture::new(Config::default()).await;
+        let (_, laptop_token) = issue_focus_credential(&fixture).await;
+        let (_, server_token) = issue_focus_credential(&fixture).await;
+        let (mut laptop, mut server);
+        if server_connects_first {
+            server = focus_connection(&fixture, &server_token, "server", 0).await;
+            laptop = focus_connection(&fixture, &laptop_token, "laptop", 0).await;
+        } else {
+            laptop = focus_connection(&fixture, &laptop_token, "laptop", 0).await;
+            server = focus_connection(&fixture, &server_token, "server", 0).await;
+        }
+        send(&mut laptop, "laptop", 1, "turn_start", 41).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        send(&mut server, "server", 1, "turn_start", 42).await;
+        let result = focus(&fixture);
+        let request = message(&mut server).await;
+        assert_eq!(request["focusRequest"]["session"]["pid"], 42);
+        reply_focused(&mut server, &request["focusRequest"]).await;
+        assert_eq!(
+            result.await.unwrap().status(),
+            200,
+            "{server_connects_first}"
+        );
+
+        // Continuing the session must not let the server's credential speak for the laptop.
+        let mut imposter = focus_connection(&fixture, &server_token, "laptop", 1).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        send(&mut imposter, "laptop", 2, "turn_start", 43).await;
+        assert_eq!(focus(&fixture).await.unwrap().status(), 503);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        send(&mut laptop, "laptop", 3, "run_started", 44).await;
+        let result = focus(&fixture);
+        let request = message(&mut laptop).await;
+        reply_focused(&mut laptop, &request["focusRequest"]).await;
+        assert_eq!(result.await.unwrap().status(), 200);
+        fixture.shutdown().await;
+    }
+}

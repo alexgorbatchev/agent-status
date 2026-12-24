@@ -2,8 +2,22 @@
 CREATE TABLE IF NOT EXISTS agent_environments (
     agent_id       TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
     environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    -- The run_started frame of a process that has the session open here while another
+    -- environment runs it.
+    open_frame     TEXT,
     PRIMARY KEY (agent_id, environment_id)
 ) WITHOUT ROWID;
-INSERT OR IGNORE INTO agent_environments SELECT id, environment_id FROM agents;
+INSERT OR IGNORE INTO agent_environments(agent_id, environment_id) SELECT id, environment_id FROM agents;
 CREATE INDEX IF NOT EXISTS idx_agents_session ON agents(harness, session_id);
 CREATE INDEX IF NOT EXISTS idx_agent_environments_environment ON agent_environments(environment_id);
+-- Each environment keeps its own focus credential, so continuing a session cannot release another's.
+CREATE TABLE agent_focus_tokens_new (
+    agent_id       TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    token_id       TEXT NOT NULL REFERENCES ingest_tokens(id),
+    PRIMARY KEY (agent_id, environment_id)
+);
+INSERT INTO agent_focus_tokens_new
+    SELECT f.agent_id, a.environment_id, f.token_id FROM agent_focus_tokens f JOIN agents a ON a.id = f.agent_id;
+DROP TABLE agent_focus_tokens;
+ALTER TABLE agent_focus_tokens_new RENAME TO agent_focus_tokens;

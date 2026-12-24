@@ -209,7 +209,7 @@ dependencies = [
 [[package]]
 name = "agent-watcher"
 version = "0.1.0"
-source = "git+https://github.com/alexgorbatchev/agent-watcher.git?rev=7043a8417411f9f5b93aa32a035b36cd0e01ba8d#7043a8417411f9f5b93aa32a035b36cd0e01ba8d"
+source = "git+https://github.com/alexgorbatchev/agent-watcher.git?rev=8e6f861ddf91f2592be2407326eb498ab0ea60e0#8e6f861ddf91f2592be2407326eb498ab0ea60e0"
 dependencies = [
  "agent-parser",
  "chrono",

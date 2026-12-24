@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 10:49
-last_modified: 2026-12-23 16:52
+last_modified: 2026-12-23 17:05
 status: current
 ---
 
@@ -23,7 +23,7 @@ Shared SQLite schema, writer operations, and dashboard queries for Agent Status 
 - Lifecycle is RUNNING only when a referenced run exists and has no end time. Use this rule consistently in individual, filtered, grouped, and aggregate queries.
 - Keep usage and ingest tokens independent of telemetry retention; deduplicate native observation identity within each agent.
 - Keep event source identities and their token contributions until their agent is deleted. Telemetry expires earlier, and a replay after that must not add its tokens again.
-- Hold a session once, however many environments supplied it. `agent_environments` lists them all, and `environment_id` is the one running it last. Environment filters match any supplier.
+- Hold a session once, however many environments supplied it. `agent_environments` lists them all, and `environment_id` is the one running it last. Environment filters match any supplier. Focus credentials belong to an agent and environment pair, so continuing a session never releases another machine's credential.
 - Limit fleet-wide dashboard queries to the live window: agents updated in the last 30 days, whether or not their run is open. An archive holds far more, and one agent stays readable by ID.
 - Store only SHA-256 digests of ingest token secrets. Revocation is idempotent and keeps the original revocation time.
 - Propagate corrupt stored JSON as a typed error rather than silently returning fabricated empty state.
