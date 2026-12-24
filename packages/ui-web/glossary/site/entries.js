@@ -2,7 +2,7 @@
 export const title = "Agent Status Glossary";
 export const intro =
   "Use a name or code to ask for changes, like “Make C10 larger.” Each example lists what you can adjust.";
-export const app = { name: "Agent Status", href: "https://github.com/alexgorbatchev/agent-status" };
+export const app = { name: "Agent Status" };
 
 // The part of the interface each example shows, in CSS pixels.
 export const size = { width: 480, height: 288 };
@@ -28,8 +28,8 @@ export const entries = [
     description:
       "The strip across the top with the application's name, the fleet counters, and the Tokens and Legend buttons. In a wide window it is a single row. In a narrow one, as here, it wraps.",
     adjustments: [
-      ["Contents", "Which counters and buttons it holds, and their order."],
-      ["Spacing", "How much height it takes from the cards."],
+      ["Order", "The counters come before the Tokens and Legend buttons; the buttons could move into one menu."],
+      ["Scrolling", "It scrolls away with the cards; it could stay at the top."],
     ],
     keywords: "top bar navbar toolbar stats metrics brand logo",
   },
@@ -38,8 +38,8 @@ export const entries = [
     name: "Connection dot",
     description: "The dot beside the application's name. Green while live updates arrive, pulsing red when they stop.",
     adjustments: [
-      ["Size", "How easily it is noticed next to the name."],
-      ["Label", "Whether words such as “Live” explain the color."],
+      ["Explanation", "Only the color tells the state; a word beside it could say it too."],
+      ["Size", "It is smaller than a letter; it could be as tall as the name."],
     ],
     keywords: "online offline status light indicator live connected disconnected",
   },
@@ -49,8 +49,8 @@ export const entries = [
     description:
       "The counter of agents that are working or rate limited. Click it to show only those. It turns blue while the filter is on.",
     adjustments: [
-      ["Pressed look", "How clearly it says that cards are being left out."],
-      ["Scope", "Which activities count as active."],
+      ["Scope", "Working and rate limited agents count; agents with a question could count too."],
+      ["Memory", "The filter is off after every reload; it could keep the last choice."],
     ],
     keywords: "active agents button toggle filter running busy",
   },
@@ -60,8 +60,8 @@ export const entries = [
     description:
       "The pulsing amber counter of agents that wait for you, failed or stalled. It is absent when there are none, and cannot be clicked.",
     adjustments: [
-      ["Pulse", "How insistently it asks to be seen."],
-      ["Click", "Whether it leads to the Act Now banner."],
+      ["Click", "It does nothing when clicked; it could jump to the Act Now banner."],
+      ["Movement", "It pulses until nothing is left; it could pulse only when the number rises."],
     ],
     keywords: "alert warning count amber attention",
   },
@@ -70,8 +70,8 @@ export const entries = [
     name: "Environments counter",
     description: "How many of the known machines are reporting, out of all of them. “2/3” means that one is silent.",
     adjustments: [
-      ["Warning color", "Whether a missing machine changes how it looks."],
-      ["Wording", "Whether it says machines, hosts or environments."],
+      ["Missing machines", "The numbers alone show that one is silent; the counter could turn amber."],
+      ["Click", "It does nothing when clicked; it could switch to grouping by environment."],
     ],
     keywords: "hosts machines servers online count",
   },
@@ -81,8 +81,8 @@ export const entries = [
     description:
       "The cost in dollars of every session shown, added together. Hidden and finished sessions join it when they are shown.",
     adjustments: [
-      ["Precision", "How many decimals it shows."],
-      ["Label", "Whether it names the period or sessions it covers."],
+      ["Coverage", "It adds up every session shown; it could count only today."],
+      ["Label", "Only a dollar sign marks it; it could say what it covers."],
     ],
     keywords: "cost money dollars total price budget",
   },
@@ -92,8 +92,8 @@ export const entries = [
     description:
       "The red strip above the cards when live updates stop. The cards keep their last known state while the dashboard reconnects.",
     adjustments: [
-      ["Weight", "How loudly it interrupts, from a quiet line to a solid strip."],
-      ["Detail", "Whether it says when the next attempt comes."],
+      ["Weight", "It is a solid strip as wide as the cards; it could be a quiet line in the header."],
+      ["Timing", "It says only that it reconnects; it could count down to the next attempt."],
     ],
     keywords: "error offline reconnecting stream banner connection lost",
   },
@@ -103,8 +103,8 @@ export const entries = [
     description:
       "The amber panel above all cards that collects every agent requiring attention. It appears with the first one and leaves with the last.",
     adjustments: [
-      ["Columns", "How many agents sit side by side. Two in a wide window, one in a narrow one."],
-      ["Prominence", "How strongly its color and border stand out from the cards."],
+      ["Columns", "Two agents share a row in a wide window, one in a narrow one; it could always use one."],
+      ["Length", "It lists every agent; it could fold after the first few."],
     ],
     keywords: "attention alert warning needs you urgent",
     note: "Narrow window",
@@ -115,8 +115,8 @@ export const entries = [
     description:
       "One agent in the Act Now banner: its title, its machine, and its question, error or reason for concern. Click it to open the session log.",
     adjustments: [
-      ["Message length", "How much of a long question shows before it is cut. One line now."],
-      ["Details", "Whether it also names the project and the time waiting."],
+      ["Message length", "The message is cut after one line; it could wrap to a second."],
+      ["Details", "It names the machine; it could add the project and the time waiting."],
     ],
     keywords: "alert row attention card question error",
   },
@@ -126,8 +126,8 @@ export const entries = [
     description:
       "The pair of buttons that arranges the cards by project or by environment. The chosen one is filled blue.",
     adjustments: [
-      ["Choices", "Which groupings it offers, and which comes first."],
-      ["Labels", "Whether it repeats “Group by” or shows only icons."],
+      ["Choices", "It offers project and environment; it could add the coding tool."],
+      ["Memory", "Every visit starts with projects; it could keep the last choice."],
     ],
     keywords: "view switcher tabs segmented control project environment",
   },
@@ -137,8 +137,8 @@ export const entries = [
     description:
       "Shows or hides the sessions that were put away by hand, with their number. It exists only when there are some, and turns blue while they show.",
     adjustments: [
-      ["Placement", "How close it stays to the group switcher."],
-      ["Memory", "Whether the choice survives a reload."],
+      ["Memory", "Hidden sessions are left out after every reload; the choice could be kept."],
+      ["Placement", "It stands beside the group switcher; it could join a single menu for what is shown."],
     ],
     keywords: "show hidden toggle eye",
   },
@@ -148,8 +148,8 @@ export const entries = [
     description:
       "Shows or hides the sessions whose agent has exited, with their number. They are left out each time the dashboard opens.",
     adjustments: [
-      ["Starting state", "Whether finished sessions show when the dashboard opens."],
-      ["Age limit", "How old a finished session may be to count."],
+      ["Starting state", "Finished sessions start left out; recent ones could show at first."],
+      ["Memory", "The choice is lost on reload; it could be kept."],
     ],
     keywords: "show finished exited ended done toggle eye",
   },
@@ -159,8 +159,8 @@ export const entries = [
     description:
       "The line at the right end of the controls that says how many agents are shown and how many are hidden. With the active filter on it reads “3 Active of 9 Agents”.",
     adjustments: [
-      ["Wording", "Whether it counts agents or sessions."],
-      ["Contrast", "How far it recedes behind the buttons."],
+      ["Hidden sessions", "It mentions hidden sessions but not finished ones; it could count both."],
+      ["Placement", "It stands at the right end; it could follow the buttons on the left."],
     ],
     keywords: "agent count total number summary",
   },
@@ -169,8 +169,8 @@ export const entries = [
     name: "Empty dashboard",
     description: "The dashed box in place of the cards when there is no session to show.",
     adjustments: [
-      ["Guidance", "How much help it gives for connecting a first machine."],
-      ["Height", "How much room it takes."],
+      ["Guidance", "It names two tools to start; it could show how to connect a machine."],
+      ["Height", "It is a fixed box; it could fill the rest of the window."],
     ],
     keywords: "empty state no agents blank first run",
     note: "Narrow window",
@@ -181,8 +181,8 @@ export const entries = [
     description:
       "The dashed box when the active filter is on and no agent is working or rate limited. Its button turns the filter off.",
     adjustments: [
-      ["Tone", "How playful its heading is."],
-      ["Button", "How prominent the way back to all agents is."],
+      ["Way back", "A button under the text shows all agents again; the text itself could be the link."],
+      ["Height", "It is taller than a card; it could be as low as the empty dashboard."],
     ],
     keywords: "nothing to see here empty filter no active agents show all",
     note: "Narrow window",
@@ -194,8 +194,8 @@ export const entries = [
     description:
       "The line above a project's cards: its name, its repository address, how many of its agents are active, and what they cost.",
     adjustments: [
-      ["Address", "Whether the repository address follows the name."],
-      ["Divider", "How strongly the line below separates projects."],
+      ["Address", "The repository address always follows the name; it could show only under the pointer."],
+      ["Folding", "A project's cards always show; a click on the heading could fold them."],
     ],
     keywords: "project header title repository group active spend",
   },
@@ -205,8 +205,8 @@ export const entries = [
     description:
       "The gray branch label above sessions in a project's main checkout. It appears only when the project also has worktree sessions.",
     adjustments: [
-      ["Tree lines", "Whether the drawn branch marks and side line show."],
-      ["Indent", "How far the cards below it are pushed in."],
+      ["Tree marks", "A drawn branch and a side line tie the cards to the project; indenting alone could do it."],
+      ["Visibility", "It appears only beside worktrees; it could head every project."],
     ],
     keywords: "root branch checkout tree sessions",
   },
@@ -216,8 +216,8 @@ export const entries = [
     description:
       "The indigo label above sessions in a separate worktree of the project: its branch, its directory, and the number of sessions.",
     adjustments: [
-      ["Path", "Whether the directory shows beside the branch."],
-      ["Color", "How different it looks from the main branch row."],
+      ["Directory", "It repeats the directory after the branch; the branch could stand alone."],
+      ["Order", "Worktrees follow the main checkout; the most recently active could come first."],
     ],
     keywords: "git worktree linked branch tree sessions",
   },
@@ -227,8 +227,8 @@ export const entries = [
     description:
       "The line above a machine's cards when grouping by environment: its label, its user and host, a Live or Stale badge, active agents and cost.",
     adjustments: [
-      ["Address", "Whether the user and host follow the label."],
-      ["Order", "Which machine comes first."],
+      ["Address", "The user and host follow the label; they could show only under the pointer."],
+      ["Folding", "A machine's cards always show; a click on the heading could fold them."],
     ],
     keywords: "machine host server header live badge",
   },
@@ -238,8 +238,8 @@ export const entries = [
     description:
       "The red badge on the heading of a machine that stopped reporting. Its cards show the last known state and may be out of date.",
     adjustments: [
-      ["Delay", "How long a machine may be silent before it counts as stale."],
-      ["Detail", "Whether it says when the machine last reported."],
+      ["Detail", "It says only that the machine is silent; it could say since when."],
+      ["Cards", "The cards below keep their normal look; they could fade with the badge."],
     ],
     keywords: "offline disconnected heartbeat machine red environment",
   },
@@ -249,9 +249,9 @@ export const entries = [
     description:
       "The order of cards within a group: working or needing attention first, then idle, then finished. Each band starts on its own row after a wider gap.",
     adjustments: [
-      ["Gap", "How clearly the bands separate."],
-      ["Headings", "Whether each band gets a title."],
-      ["Columns", "How many cards share a row."],
+      ["Separation", "A wider gap alone separates the bands; each could have a title."],
+      ["Columns", "Three cards share a row in a wide window; wider screens could fit more."],
+      ["Row breaks", "Each band starts a new row, which leaves empty places; the cards could flow on."],
     ],
     keywords: "sections categories grid layout order sorting busy idle finished",
     note: "Zoomed out",
@@ -263,8 +263,8 @@ export const entries = [
     description:
       "One agent session: tool and status on top, then its title, current action, details, and cost. Click it to open the session log.",
     adjustments: [
-      ["Density", "How many cards fit on a screen."],
-      ["Contents", "Which details show without opening the log."],
+      ["Density", "It shows six rows of details; a compact card could keep the title and status."],
+      ["Width", "Three cards share a row; cards could keep one width and fill the window."],
     ],
     keywords: "tile session panel box",
   },
@@ -274,8 +274,8 @@ export const entries = [
     description:
       "The name of the coding tool that runs the session, in that tool's own color when it has one. It turns gray on a question, an error or a rate limit, and when the session has finished.",
     adjustments: [
-      ["Color", "How strongly each tool is told apart."],
-      ["Icon", "Whether each tool gets its own symbol. All share a robot now."],
+      ["Icon", "Every tool has the same robot; each could have its own symbol."],
+      ["Text", "The full name shows; the icon alone could do on small cards."],
     ],
     keywords: "claude code pi codex opencode antigravity brand tool provider",
   },
@@ -285,8 +285,8 @@ export const entries = [
     description:
       "The pill in a card's top right corner that names what the agent is doing, such as Working, Idle or Error. The Legend explains each one.",
     adjustments: [
-      ["Color", "How each status is told apart at a glance."],
-      ["Size", "How much it competes with the title."],
+      ["Duration", "It shows a time only when something is slow; it could always show one."],
+      ["Placement", "It stands in the top right corner; it could come before the title."],
     ],
     keywords: "pill chip state label working idle error",
   },
@@ -296,8 +296,8 @@ export const entries = [
     description:
       "The crossed-out eye beside the harness label. It puts the session away until hidden sessions are shown.",
     adjustments: [
-      ["Visibility", "Whether it always shows or only under the pointer."],
-      ["Placement", "How far it sits from the title and status."],
+      ["Visibility", "It always shows; it could appear only under the pointer."],
+      ["Undo", "The card leaves at once; a short notice could offer to bring it back."],
     ],
     keywords: "eye dismiss remove unhide archive",
   },
@@ -307,8 +307,8 @@ export const entries = [
     description:
       "The small terminal icon that brings the session's pane to the front in Herdr. It is faint when the agent no longer runs.",
     adjustments: [
-      ["Size", "How easy it is to hit without opening the log."],
-      ["Label", "Whether a word explains the icon."],
+      ["Label", "An icon alone marks it; a word could stand beside it."],
+      ["Size", "It is as small as the hide button; it could be the largest control on the card."],
     ],
     keywords: "terminal herdr open jump pane window go to",
   },
@@ -318,8 +318,8 @@ export const entries = [
     description:
       "The gray line under the title that says what the agent does right now. Its space stays empty while the agent is idle, so cards keep their height.",
     adjustments: [
-      ["Lines", "How much of a long action shows. Two lines now."],
-      ["Reserved space", "Whether idle cards may be shorter."],
+      ["Lines", "Up to two lines show; it could be one."],
+      ["Reserved space", "Its space stays when there is no action; idle cards could be shorter."],
     ],
     keywords: "current activity summary subtitle description",
   },
@@ -329,8 +329,8 @@ export const entries = [
     description:
       "The row of small gray badges with the machine, the branch and the time since the last activity. A worktree's directory joins them when no worktree row names it.",
     adjustments: [
-      ["Contents", "Which badges show, and in which order."],
-      ["Contrast", "How far they recede behind the title."],
+      ["Contents", "Machine, branch and age show; the machine could go when grouping by environment."],
+      ["Frames", "Each detail has its own frame; plain text with dots between could do."],
     ],
     keywords: "metadata chips tags environment branch last active time ago",
   },
@@ -339,8 +339,8 @@ export const entries = [
     name: "Subagents badge",
     description: "The purple badge that counts the helpers an agent has started. Click it to list them on the card.",
     adjustments: [
-      ["Starting state", "Whether the list is open at first."],
-      ["Color", "How much it stands out among the gray badges."],
+      ["Starting state", "The list is closed at first; it could open while helpers work."],
+      ["Count", "It counts all helpers together; it could tell working from finished ones."],
     ],
     keywords: "helpers children count expand layers",
   },
@@ -350,8 +350,8 @@ export const entries = [
     description:
       "One chip for each helper, with its name and its tool or state. A blue dot means working, green means done.",
     adjustments: [
-      ["Length", "How many chips show before the rest is folded away."],
-      ["Linger", "How long a finished helper stays listed."],
+      ["Length", "Every helper shows; the finished ones could be folded away."],
+      ["Layout", "Chips share a row; each helper could have its own line with its action."],
     ],
     keywords: "helpers children chips expanded running completed",
   },
@@ -361,8 +361,8 @@ export const entries = [
     description:
       "The session's cost on the left, its tokens on the right. The percentage is the share of the model's context in use.",
     adjustments: [
-      ["Precision", "How many decimals the cost shows. Four now."],
-      ["Context warning", "Whether a nearly full context changes color."],
+      ["Precision", "The cost has four decimals; two would match the header."],
+      ["Context", "The share in use is a small number; it could be a bar that fills."],
     ],
     keywords: "cost price dollars tokens usage context fullness percent",
   },
@@ -372,8 +372,8 @@ export const entries = [
     description:
       "A card with an amber border whose agent asked something and waits. The question shows in a box under the action line.",
     adjustments: [
-      ["Question length", "How much of the question shows. Two lines now."],
-      ["Border", "How far the card stands out from its neighbors."],
+      ["Answering", "The question can only be read here; the card could offer to answer it."],
+      ["Question length", "It is cut after two lines; it could show in full."],
     ],
     keywords: "waiting on question asking blocked input needed amber",
   },
@@ -383,8 +383,8 @@ export const entries = [
     description:
       "A card with a red border whose agent hit an error it could not get past. The message shows in a red box. A failed command alone doesn't cause it.",
     adjustments: [
-      ["Message length", "How much of the error shows. Two lines now."],
-      ["Border", "How alarming the card looks."],
+      ["Message length", "It is cut after two lines; it could show in full."],
+      ["Border", "The whole card has a red border; the message box alone could carry it."],
     ],
     keywords: "failed failure red broken crash",
   },
@@ -394,8 +394,8 @@ export const entries = [
     description:
       "A card with an amber border whose agent was told to slow down by its provider. The box says how long until it tries again.",
     adjustments: [
-      ["Wait", "How the remaining time is written."],
-      ["Urgency", "Whether a short wait deserves the same color as a question."],
+      ["Wait", "It counts the seconds left; it could give the time of day."],
+      ["Urgency", "It has the same amber border as a question; it could look calmer while it waits."],
     ],
     keywords: "quota throttled retry backoff 429 limited",
   },
@@ -405,8 +405,8 @@ export const entries = [
     description:
       "A card whose agent has run one command for over two minutes. The amber box names the command, and the status carries the time. After three minutes it joins the Act Now banner.",
     adjustments: [
-      ["Thresholds", "How long a command may run before each step."],
-      ["Repetition", "How many places show the time. Three now."],
+      ["Repetition", "The time shows in three places; one could be enough."],
+      ["Command", "It repeats the action line in the box; the box could show the latest output."],
     ],
     keywords: "stuck hanging long running tool stall warning duration",
   },
@@ -416,8 +416,8 @@ export const entries = [
     description:
       "A card with an amber border whose agent should be working but has sent nothing for two minutes. The status and a badge say how long.",
     adjustments: [
-      ["Threshold", "How long silence may last before it counts."],
-      ["Repetition", "Whether both the status and the badge show the time."],
+      ["Repetition", "The silence shows in the status and in a badge; one could be enough."],
+      ["Border", "It looks as urgent as a question; it could be dimmer until the silence is long."],
     ],
     keywords: "silent stuck frozen no telemetry stall",
   },
@@ -427,8 +427,8 @@ export const entries = [
     description:
       "A card with a green border whose agent finished its turn since you last looked. Opening its log marks it as seen, and it becomes an idle card.",
     adjustments: [
-      ["Border", "How strongly a result asks to be read."],
-      ["Clearing", "What counts as having seen it."],
+      ["Clearing", "Opening the log marks it as seen; the card could have a button for that."],
+      ["Result", "Only the last action shows; it could quote the agent's answer."],
     ],
     keywords: "done unseen unread result green acknowledge ready",
   },
@@ -438,8 +438,8 @@ export const entries = [
     description:
       "The faded card of an agent that has rested for over two hours. It sorts below the other idle cards and brightens under the pointer.",
     adjustments: [
-      ["Fade", "How far it recedes."],
-      ["Threshold", "How long an agent rests before it fades."],
+      ["Fade", "The whole card fades; it could keep the title bright."],
+      ["Size", "It takes as much room as a live card; it could shrink to one line."],
     ],
     keywords: "stale dormant old inactive faded opacity",
   },
@@ -449,8 +449,8 @@ export const entries = [
     description:
       "The faded card of an agent that has exited, with a green Finished badge. Its focus button is disabled.",
     adjustments: [
-      ["Fade", "How readable it stays beside live cards."],
-      ["Contents", "Whether a finished session shows fewer details."],
+      ["Fade", "The whole card fades; it could stay clear and carry only the badge."],
+      ["Size", "It takes as much room as a live card; it could shrink to one line."],
     ],
     keywords: "exited ended done closed terminated",
   },
@@ -460,8 +460,8 @@ export const entries = [
     description:
       "The faded card, still bordered in red, of an agent that exited because of an error. A session stopped during a question looks alike in amber and says “Abandoned prompt”.",
     adjustments: [
-      ["Fade", "Whether a failure recedes as much as a clean finish."],
-      ["Visibility", "Whether it hides along with finished sessions."],
+      ["Visibility", "It is left out with finished sessions; it could always show."],
+      ["Fade", "It fades like a clean finish; a failure could stay clear."],
     ],
     keywords: "crashed exited failed abandoned prompt terminated red",
   },
@@ -471,8 +471,8 @@ export const entries = [
     description:
       "A session that was put away, seen while hidden sessions are shown. It is faded, has a dashed border and a Hidden badge, and its open eye brings it back.",
     adjustments: [
-      ["Border", "How clearly it differs from finished cards."],
-      ["Placement", "Whether hidden cards gather in a place of their own."],
+      ["Placement", "It keeps its place among the other cards; hidden cards could gather at the end."],
+      ["Border", "It is dashed; the Hidden badge alone could mark it."],
     ],
     keywords: "unhide restore dashed eye archived",
   },
@@ -482,8 +482,8 @@ export const entries = [
     description:
       "The red note beside the focus button when the session's pane can't be brought to the front. It stays until the next attempt.",
     adjustments: [
-      ["Duration", "Whether it goes away by itself."],
-      ["Wording", "How plainly it says what to do."],
+      ["Duration", "It stays until the next attempt; it could go away by itself."],
+      ["Placement", "It pushes in beside the button; it could float above the card."],
     ],
     keywords: "herdr error pane not found terminal message",
   },
@@ -494,8 +494,9 @@ export const entries = [
     description:
       "The panel that slides over the right side of the dashboard when a card is opened. It lists what the agent did, newest first, and keeps growing while it works.",
     adjustments: [
-      ["Width", "How much of the dashboard stays visible."],
-      ["Order", "Whether the newest entry comes first or last."],
+      ["Width", "It covers more than half of a wide window; it could be resized by dragging."],
+      ["Order", "The newest entry comes first; it could come last, as in a terminal."],
+      ["Overlap", "It covers the cards; it could push them aside."],
     ],
     keywords: "drawer sidebar side panel details transcript history",
     note: "Zoomed out",
@@ -506,8 +507,8 @@ export const entries = [
     description:
       "The top of the session log: title and status, then machine, project and branch, with the focus, debug and close buttons on the right.",
     adjustments: [
-      ["Details", "Which facts from the card it repeats, such as cost."],
-      ["Height", "How much room it takes from the entries."],
+      ["Details", "It repeats the machine, project and branch; it could add the cost and tokens."],
+      ["Scrolling", "It stays while the entries scroll; it could shrink to the title."],
     ],
     keywords: "drawer header title close x",
   },
@@ -517,8 +518,8 @@ export const entries = [
     description:
       "The prompt icon in the log heading. It copies the command that replays this session in the debug tool, and shows a green tick for two seconds. Sessions of tools that can't be replayed have no such button.",
     adjustments: [
-      ["Icon", "How it differs from the focus button beside it."],
-      ["Command", "What it puts on the clipboard."],
+      ["Icon", "It looks much like the focus button beside it; a copy symbol would tell them apart."],
+      ["Placement", "It is one of three buttons; it could move into a menu."],
     ],
     keywords: "terminal clipboard replay agent-debug button",
   },
@@ -528,8 +529,8 @@ export const entries = [
     description:
       "The amber strip under the log heading when new entries stop arriving. The entries already loaded stay readable.",
     adjustments: [
-      ["Delay", "Whether a brief interruption shows at all."],
-      ["Detail", "Whether it says when the next attempt comes."],
+      ["Delay", "It appears at once; it could wait until a break lasts."],
+      ["Timing", "It says only that it reconnects; it could count down to the next attempt."],
     ],
     keywords: "live tail disconnected offline warning drawer",
   },
@@ -538,8 +539,8 @@ export const entries = [
     name: "Log failure",
     description: "The red strip under the log heading when the entries can't be loaded, with a Retry button.",
     adjustments: [
-      ["Wording", "Whether it explains the cause or shows the raw answer."],
-      ["Button", "How prominent Retry is."],
+      ["Contents", "It shows the server's code; it could say what to do."],
+      ["Placement", "It is a strip above an empty log; it could stand in place of the entries."],
     ],
     keywords: "error failed to fetch logs retry drawer http",
   },
@@ -548,8 +549,8 @@ export const entries = [
     name: "Empty log",
     description: "The centered line near the top of the session log when nothing has been recorded for the session.",
     adjustments: [
-      ["Wording", "Whether it explains why a session has no entries."],
-      ["Contrast", "How visible it is on the empty panel."],
+      ["Reason", "It says only that nothing is recorded; it could tell a new session from an expired one."],
+      ["Placement", "It stands near the top; it could sit in the middle of the panel."],
     ],
     keywords: "no telemetry log events blank empty state loading",
   },
@@ -558,8 +559,8 @@ export const entries = [
     name: "User prompt",
     description: "A blue entry with what a person asked the agent to do. It marks where a new turn starts.",
     adjustments: [
-      ["Color", "How easily turns are found while scrolling."],
-      ["Length", "Whether a long prompt is folded."],
+      ["Width", "It is as wide as every entry; it could be set to one side, as in a chat."],
+      ["Navigation", "It scrolls with the rest; it could stay in view while its turn is read."],
     ],
     keywords: "message request question human turn start",
   },
@@ -569,8 +570,8 @@ export const entries = [
     description:
       "A gray entry with the agent's reasoning, marked by a brain. Every entry names its kind on the left and its time on the right, and most have an icon.",
     adjustments: [
-      ["Prominence", "Whether reasoning recedes behind answers."],
-      ["Folding", "Whether it opens only on request."],
+      ["Folding", "It always shows in full; it could open on a click."],
+      ["Emphasis", "It looks like an answer apart from its icon; it could be dimmer."],
     ],
     keywords: "reasoning thoughts brain chain",
   },
@@ -580,8 +581,8 @@ export const entries = [
     description:
       "The entry that closes a turn: a tick, the agent's answer with its formatting, and the tokens it used.",
     adjustments: [
-      ["Emphasis", "How far the final answer stands out from the steps before it."],
-      ["Label", "Whether it reads “turn_end” or plain words."],
+      ["Emphasis", "It has the same frame as every step; the answer could stand out."],
+      ["Label", "It shows the internal name of the event; it could say “Answer”."],
     ],
     keywords: "answer response result final message done tick",
   },
@@ -590,8 +591,8 @@ export const entries = [
     name: "Subagent entry",
     description: "A purple, indented entry written by a helper of the agent, with the helper's name in a badge.",
     adjustments: [
-      ["Indent", "How clearly it separates from the agent's own entries."],
-      ["Grouping", "Whether one helper's entries stay together."],
+      ["Grouping", "Entries of a helper mix with the others by time; they could fold into one block."],
+      ["Indent", "It is set in slightly; a line could tie it to the entry that started it."],
     ],
     keywords: "helper child nested purple",
   },
@@ -600,8 +601,8 @@ export const entries = [
     name: "Question entry",
     description: "An entry with an amber box that holds a question the agent asked.",
     adjustments: [
-      ["Contrast", "How easily an open question is found in a long log."],
-      ["Answer", "Whether the reply shows beside it."],
+      ["Answer", "The reply arrives as a separate entry; it could show in the same box."],
+      ["Icon", "It is one of the few entries without an icon; it could have a question mark."],
     ],
     keywords: "question prompt asking input amber",
   },
@@ -611,8 +612,8 @@ export const entries = [
     description:
       "An entry with a red warning triangle for a problem of the agent itself. Failed commands show in their own tool call instead.",
     adjustments: [
-      ["Color", "Whether the whole entry turns red, as prompts turn blue."],
-      ["Detail", "How much technical text it shows."],
+      ["Frame", "Only its icon is red; the whole entry could be, as prompts are blue."],
+      ["Repeats", "Each error has its own entry; the same error in a row could be counted."],
     ],
     keywords: "failure problem warning triangle red",
   },
@@ -622,8 +623,8 @@ export const entries = [
     description:
       "The small line under an answer that splits its tokens into read, written, cached and reasoning, with the total and the context in use.",
     adjustments: [
-      ["Contents", "Which numbers show and which wait for a hover."],
-      ["Size", "How easy the small numbers are to read."],
+      ["Contents", "All seven numbers show; it could keep the total and the context."],
+      ["Scope", "It belongs to one answer; it could add up the whole turn."],
     ],
     keywords: "usage tokens in out cache create reasoning total context",
   },
@@ -634,8 +635,8 @@ export const entries = [
     description:
       "A shell command the agent ran, styled as a terminal: tool name, time taken, result and a Copy button above the command.",
     adjustments: [
-      ["Wrapping", "Whether a long command wraps or scrolls sideways."],
-      ["Heading", "Which of its details are worth the space."],
+      ["Wrapping", "A long command scrolls sideways; it could wrap."],
+      ["Heading", "The tool, time and result have a row of their own; they could share the command's."],
     ],
     keywords: "bash shell terminal exec run prompt",
   },
@@ -645,8 +646,8 @@ export const entries = [
     description:
       "What a tool printed, with line numbers, the original terminal colors and a Copy button. Long output scrolls inside the box.",
     adjustments: [
-      ["Height", "How much output shows before it scrolls."],
-      ["Line numbers", "Whether they show beside the text."],
+      ["Height", "Long output scrolls inside the box; it could be folded to its last lines."],
+      ["Line numbers", "They show for more than one line; they could be left out."],
     ],
     keywords: "stdout result text terminal colors ansi gutter lines",
   },
@@ -656,8 +657,8 @@ export const entries = [
     description:
       "A command that ended with an error. Its result badge is red and its output is labeled STDERR instead of OUTPUT.",
     adjustments: [
-      ["Emphasis", "How far a failure stands out from successful commands."],
-      ["Label", "Whether it reads STDERR or “Error”."],
+      ["Emphasis", "Only the result badge is red; the frame could be too."],
+      ["Focus", "The output shows from its start; it could open at the error."],
     ],
     keywords: "exit code nonzero stderr failure red",
   },
@@ -667,8 +668,8 @@ export const entries = [
     description:
       "The small badge that says how a tool call ended: the exit code, or “success” and “failed” for tools without one. The time it took stands beside it.",
     adjustments: [
-      ["Wording", "Whether it shows a code or plain words."],
-      ["Quiet success", "Whether only failures get a badge."],
+      ["Quiet success", "Every call has one; only failures could."],
+      ["Contents", "Commands show an exit code; plain words could replace it."],
     ],
     keywords: "exit code success failed duration status",
   },
@@ -677,8 +678,8 @@ export const entries = [
     name: "Search chips",
     description: "The inputs of a search or fetch tool, one chip for each, such as the pattern and the directory.",
     adjustments: [
-      ["Order", "Which input comes first."],
-      ["Length", "How much of a long value shows."],
+      ["Order", "The inputs keep the tool's own order; the pattern could always come first."],
+      ["Names", "Every value has its name; the pattern could stand without one."],
     ],
     keywords: "parameters params grep glob find arguments tags",
   },
@@ -687,8 +688,8 @@ export const entries = [
     name: "Raw input",
     description: "The inputs of any other tool, printed as plain data because the log has no special view for it.",
     adjustments: [
-      ["Folding", "Whether it is closed until asked for."],
-      ["Size", "How small the text is. It is the smallest in the log."],
+      ["Folding", "It always shows in full; it could open on a click."],
+      ["Form", "It is printed as data; it could be a list of names and values."],
     ],
     keywords: "json parameters arguments generic tool",
   },
@@ -698,8 +699,9 @@ export const entries = [
     description:
       "A change to a file: an EDIT badge and the path, then removed lines in red and added lines in green, with line numbers.",
     adjustments: [
-      ["Changed words", "Whether the exact words that differ are marked."],
-      ["Color strength", "How saturated the red and green rows are."],
+      ["Changed words", "Whole lines are colored; the words that differ could be marked."],
+      ["Layout", "Old and new lines follow each other; they could stand side by side."],
+      ["Height", "A long change scrolls inside its box; it could show in full."],
     ],
     keywords: "diff patch changes added removed lines",
   },
@@ -709,8 +711,8 @@ export const entries = [
     description:
       "A file written whole: a green WRITE badge and the path, then its full text with line numbers. Its Copy button takes the text, while that of a file edit takes the path.",
     adjustments: [
-      ["Height", "How much of the file shows before it scrolls."],
-      ["Syntax colors", "Whether code is colored."],
+      ["Height", "A long file scrolls inside its box; it could be folded to its first lines."],
+      ["Code colors", "The text has one color; code could be colored."],
     ],
     keywords: "create new file content source",
   },
@@ -719,8 +721,8 @@ export const entries = [
     name: "Copied confirmation",
     description: "What a Copy button turns into for two seconds after a click: a green tick and “Copied!”.",
     adjustments: [
-      ["Duration", "How long it stays."],
-      ["Width", "Whether the button keeps its size, so its neighbors stay put."],
+      ["Width", "The button grows with its text; it could keep its size and change only the icon."],
+      ["Placement", "It shows on the button; it could be a notice at the edge of the window."],
     ],
     keywords: "copy clipboard tick check feedback",
   },
@@ -731,8 +733,8 @@ export const entries = [
     description:
       "The dialog behind the Legend button. It explains active, idle and finished, then every status badge for running and exited agents.",
     adjustments: [
-      ["Length", "How much is explained before scrolling."],
-      ["Order", "Which statuses come first."],
+      ["Length", "All statuses follow each other in one scrolling column; two columns could show them at once."],
+      ["Form", "It covers the dashboard; it could be a panel beside the cards."],
     ],
     keywords: "help states lifecycle guide modal explanation",
     note: "Zoomed out",
@@ -742,8 +744,8 @@ export const entries = [
     name: "Legend row",
     description: "One status in the Legend: the badge as it looks on a card, its meaning, and when it appears.",
     adjustments: [
-      ["Wording", "How technical the explanation is."],
-      ["Alignment", "Whether all explanations start at the same distance from the badges."],
+      ["Alignment", "Each explanation starts after its badge; all could start on one line."],
+      ["Contents", "It explains the status; it could count the agents that have it now."],
     ],
     keywords: "help state description status item",
   },
@@ -753,8 +755,8 @@ export const entries = [
     description:
       "The dialog behind the Tokens button, for the keys that let machines report to the dashboard. The form creates one, the list holds the existing ones.",
     adjustments: [
-      ["Order", "Whether the form or the list comes first."],
-      ["Width", "How much room labels and dates get."],
+      ["Order", "The form comes before the list; it could follow it."],
+      ["Revoked tokens", "They stay in the list; they could move to a list of their own."],
     ],
     keywords: "ingest keys credentials access modal machines",
   },
@@ -764,8 +766,8 @@ export const entries = [
     description:
       "The label field and Create token button at the top of the tokens dialog. The button is gray until a label is typed.",
     adjustments: [
-      ["Hint", "Which example the empty field suggests."],
-      ["Label length", "How long a machine's label may be."],
+      ["Layout", "The label stands above the field; it could stand inside it."],
+      ["Suggestion", "The field starts empty; it could offer the name of a machine without a token."],
     ],
     keywords: "create token machine label input add",
   },
@@ -775,8 +777,8 @@ export const entries = [
     description:
       "The box with a newly created token, which is never shown again. While it is open, Escape and clicks outside the dialog do nothing.",
     adjustments: [
-      ["Warning", "How firmly it says that this is the only chance to copy."],
-      ["Masking", "Whether the token is covered until asked for."],
+      ["Masking", "The token shows in full; it could be covered until asked for."],
+      ["Contents", "It gives the token alone; it could give the command that uses it."],
     ],
     keywords: "secret copy reveal new token key done",
   },
@@ -786,8 +788,8 @@ export const entries = [
     description:
       "One machine's token: its label, when it was created and last used, an Active badge and a Revoke button.",
     adjustments: [
-      ["Dates", "Whether times are relative or exact."],
-      ["Unused tokens", "Whether a token never used stands out."],
+      ["Dates", "Ages are relative; the exact time could show under the pointer."],
+      ["Unused tokens", "One that was never used says so in the small line; it could stand out."],
     ],
     keywords: "list item key machine active last used",
   },
@@ -797,8 +799,8 @@ export const entries = [
     description:
       "The amber Confirm revoke and gray Cancel buttons that replace Revoke after the first click, in the same row.",
     adjustments: [
-      ["Color", "How dangerous the confirming button looks."],
-      ["Consequence", "Whether it says that the machine stops reporting."],
+      ["Consequence", "It asks only for a second click; it could say that the machine stops reporting."],
+      ["Placement", "It replaces the button in the row; it could be a dialog of its own."],
     ],
     keywords: "delete remove confirm cancel token are you sure",
   },
@@ -808,8 +810,8 @@ export const entries = [
     description:
       "The row of a token that no longer works. It is grayer, has a Revoked badge and the date, and offers no button.",
     adjustments: [
-      ["Retention", "How long revoked tokens stay in the list."],
-      ["Contrast", "How far it recedes behind working tokens."],
+      ["Retention", "It stays in the list; it could leave after a while."],
+      ["Placement", "It keeps its place in the list; it could sink to the end."],
     ],
     keywords: "disabled deleted expired token old",
   },
@@ -819,8 +821,8 @@ export const entries = [
     description:
       "The question in the dialog's bottom bar when it is closed while a new token still shows. Keep open is the suggested answer.",
     adjustments: [
-      ["Trigger", "Whether it also asks after the token was copied."],
-      ["Wording", "How it describes what would be lost."],
+      ["Trigger", "It asks even after the token was copied; it could then close at once."],
+      ["Placement", "It appears in the bottom bar; it could stand beside the token."],
     ],
     keywords: "close without copying confirm warning keep open",
   },
@@ -830,8 +832,8 @@ export const entries = [
     description:
       "The amber box in place of the token list when it can't be loaded, with the reason and a Retry button.",
     adjustments: [
-      ["Color", "Whether it is amber or red, as in the session log."],
-      ["Wording", "How plainly it gives the reason."],
+      ["Color", "It is amber, while a failed session log is red; both could look alike."],
+      ["Retry", "It waits for a click; it could try again by itself."],
     ],
     keywords: "error load failed retry tokens",
   },
@@ -840,8 +842,8 @@ export const entries = [
     name: "No tokens",
     description: "The dashed box in the tokens dialog before the first token is created.",
     adjustments: [
-      ["Guidance", "Whether it explains where a token is used."],
-      ["Height", "How much room it takes."],
+      ["Guidance", "It suggests one token for each machine; it could explain where to use one."],
+      ["Height", "It is taller than a token row; it could be a single line."],
     ],
     keywords: "empty state none yet first token",
   },
@@ -851,8 +853,8 @@ export const entries = [
     name: "Working pulse",
     description: "The dot in the Working badge fades and returns every two seconds while an agent is busy.",
     adjustments: [
-      ["Speed", "How restless a full dashboard looks."],
-      ["Depth", "How far the dot fades."],
+      ["Depth", "The dot fades to half; it could fade less on a full dashboard."],
+      ["Scope", "Every working agent has one; only the latest could move."],
     ],
     keywords: "blinking animation status dot busy",
     clip: true,
@@ -863,8 +865,8 @@ export const entries = [
     description:
       "The whole badge fades and returns every two seconds on a question, an error, a rate limit or a slow command. The Needs Attention counter moves the same way.",
     adjustments: [
-      ["Depth", "How hard the badge is to read at its faintest."],
-      ["Scope", "Which statuses move at all."],
+      ["Extent", "The whole badge fades, text included; the dot alone could."],
+      ["Duration", "It never stops; it could stop after the first minute."],
     ],
     keywords: "blinking flashing animation badge warning question error",
     clip: true,
@@ -875,8 +877,8 @@ export const entries = [
     description:
       "The faint turning ring that replaces the terminal icon while the dashboard waits for the pane to come forward.",
     adjustments: [
-      ["Delay", "Whether a quick answer shows it at all."],
-      ["Contrast", "How visible it is. The waiting button is dimmed now."],
+      ["Contrast", "The button is dimmed while it waits; the ring could stay bright."],
+      ["Placement", "It replaces the icon; it could circle around it."],
     ],
     keywords: "loading waiting progress herdr button",
     clip: true,
@@ -886,8 +888,8 @@ export const entries = [
     name: "Subagent settling",
     description: "A helper's chip fading from blue to gray when it finishes, while its dot turns from blue to green.",
     adjustments: [
-      ["Duration", "How gently the change happens. 0.3 seconds now."],
-      ["Finished look", "How far a finished helper recedes."],
+      ["Finished look", "The chip stays and turns gray; it could leave the list."],
+      ["Speed", "The change is over in a moment; it could be slower to be noticed."],
     ],
     keywords: "transition completed helper chip animation done",
     clip: true,
@@ -899,23 +901,10 @@ export const entries = [
     description:
       "A new entry appears at the top of the session log and pushes the others down at once. If you have scrolled down, your place is kept.",
     adjustments: [
-      ["Transition", "Whether entries slide or fade in."],
-      ["Highlight", "Whether a new entry is marked for a moment."],
+      ["Transition", "It appears at once; it could slide in."],
+      ["Highlight", "It looks like the others; it could glow for a moment."],
     ],
     keywords: "live update new log line jump stream prepend",
     clip: true,
   },
 ];
-
-export function matches(entry, query, group = "") {
-  if (!entry.code.startsWith(group)) return false;
-  const { code, name, description, adjustments, keywords = "" } = entry;
-  const text = normalize([code, groups[code[0]], name, description, ...adjustments.flat(), keywords].join(" "));
-  return normalize(query)
-    .split(/\s+/)
-    .every((word) => text.includes(word));
-}
-
-function normalize(text) {
-  return text.toLowerCase().replaceAll(/[#-]/g, " ").trim();
-}

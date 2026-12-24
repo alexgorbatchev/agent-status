@@ -17,7 +17,7 @@ const machine = (label, platform, isStale = false) => ({
 });
 const laptop = machine("studio-laptop", "darwin");
 const builder = machine("build-server", "linux");
-const attic = machine("attic-server", "linux", true);
+const attic = machine("attic", "linux", true);
 export const environments = [laptop, builder, attic];
 
 const project = (name) => ({ id: `github.com/example/${name}`, name, canonicalRoot: `/home/sam/${name}` });
@@ -264,7 +264,7 @@ const tokens = [
   token("tablet", "old-tablet", 60 * DAY, 20 * DAY, 3 * DAY),
 ];
 const created = {
-  token: token("attic", "attic-server", 0, null),
+  token: token("attic", "attic", 0, null),
   secret: "ast_made-up-example-this-token-opens-nothing",
 };
 
@@ -310,7 +310,7 @@ export async function stub(page) {
         },
         disconnect() {
           isDown = true;
-          for (const source of [...sources]) source.onerror?.(new Event("error"));
+          for (const source of Array.from(sources)) source.onerror?.(new Event("error"));
         },
       };
     },

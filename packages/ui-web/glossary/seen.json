@@ -1,0 +1,293 @@
+{
+  "C01": {
+    "src/components/AgentCard.tsx": "83965f06f8ad"
+  },
+  "C02": {
+    "src/components/AgentCard.tsx#const HARNESS_LABELS": "620115862a95",
+    "src/components/AgentCard.tsx#const HARNESS_BRAND_TEXT_CLASSES": "aa421e4083a0",
+    "src/components/AgentCard.tsx#<div className=\"flex items-center gap-2 text-xs text-slate-400\">": "4446dba32541"
+  },
+  "C03": {
+    "src/components/StatusBadge.tsx": "e323c7e61223"
+  },
+  "C04": {
+    "src/components/AgentCard.tsx#{onToggleHide && (": "45f4e1926be4"
+  },
+  "C05": {
+    "src/components/AgentCard.tsx#<div className=\"flex items-center gap-2 text-xs text-slate-400\">": "4446dba32541"
+  },
+  "C06": {
+    "src/components/AgentCard.tsx#line-clamp-2 h-8 leading-4": "e347a3b86346",
+    "src/components/AgentCard.tsx#const isIdleAction": "2b8874c9d48f",
+    "src/components/AgentCard.tsx#const action = !isIdleAction": "b4b4ac0f9c5d"
+  },
+  "C07": {
+    "src/components/AgentCard.tsx#<div data-testid=\"AgentCard--badges\"": "7eef3fa98c6a"
+  },
+  "C08": {
+    "src/components/AgentCard.tsx#{activity.subagentCount > 0 && (": "0182f6de5350"
+  },
+  "C09": {
+    "src/components/AgentCard.tsx#{showSubagents && activity.activeSubagents": "62dbd56c5888"
+  },
+  "C10": {
+    "src/components/AgentCard.tsx#pt-2 border-t border-slate-800": "3f2bd913c2a2",
+    "src/components/AgentCard.tsx#const formattedCost": "21f3d8fa81ab",
+    "src/components/AgentCard.tsx#{typeof activity.contextFullness === \"number\" && (": "6dd74fbb7fba"
+  },
+  "C11": {
+    "src/components/AgentCard.tsx#{activity.activity === \"WAITING_QUESTION\" && activity.question && (": "5d23f678c9fa"
+  },
+  "C12": {
+    "src/components/AgentCard.tsx#{activity.activity === \"ERROR\" && activity.lastError && (": "9adff87e0a32",
+    "src/components/AgentCard.tsx#border-red-600/80": "c81ec89e096b"
+  },
+  "C13": {
+    "src/components/AgentCard.tsx#{activity.activity === \"RATE_LIMITED\" && (": "bc8af37c5352",
+    "src/utils/agentUtils.ts#export function formatRateLimitCallout(": "4cf7e4655ccf"
+  },
+  "C14": {
+    "src/components/AgentCard.tsx#<div className=\"flex items-center gap-1.5 font-medium\">": "a44cad808a9d",
+    "src/components/AgentCard.tsx#{activity.action && (": "592ec9fe578b",
+    "src/components/StatusBadge.tsx#if (isToolStalledOrWarning) {": "bf34436a9c60",
+    "src/utils/agentUtils.ts#export function getToolStallTier(": "c8a0a88bd798"
+  },
+  "C15": {
+    "src/components/AgentCard.tsx#{sessionStalled ? (": "bfecc1952462",
+    "src/components/AgentCard.tsx#border-amber-500/80": "fb92c3731116",
+    "src/components/StatusBadge.tsx#if (isSilenceStalled) {": "7d4996f710ea",
+    "src/utils/agentUtils.ts#export function isSessionStalled(": "48850b97ab7c"
+  },
+  "C16": {
+    "src/components/AgentCard.tsx#border-emerald-600/80": "741e8b8a8224",
+    "src/components/AgentCard.tsx#const handleAcknowledgeCompletion": "aed3f3d035c3",
+    "src/components/StatusBadge.tsx#activity === \"IDLE\" && Boolean(hasUnseenCompletion)": "eb2ed873a233"
+  },
+  "C17": {
+    "src/components/AgentCard.tsx#freshness === \"stale\" &&": "4763a3266203",
+    "src/utils/agentUtils.ts#export function getIdleFreshness(": "a6c81fe273c8"
+  },
+  "C18": {
+    "src/components/AgentCard.tsx#!agent.isHidden && isFinished &&": "52b6023e9cca",
+    "src/components/StatusBadge.tsx#EXITED: {": "ee784c1e46ca"
+  },
+  "C19": {
+    "src/components/AgentCard.tsx#{activity.activity === \"ERROR\" && activity.lastError && (": "9adff87e0a32",
+    "src/components/AgentCard.tsx#!agent.isHidden && isFinished &&": "52b6023e9cca",
+    "src/components/StatusBadge.tsx#EXITED: {": "ee784c1e46ca"
+  },
+  "C20": {
+    "src/components/AgentCard.tsx#agent.isHidden && \"border-dashed": "a536d9ef17ae",
+    "src/components/AgentCard.tsx#{agent.isHidden && (": "9c00cb198ec4",
+    "src/components/AgentCard.tsx#{onToggleHide && (": "45f4e1926be4"
+  },
+  "C21": {
+    "src/components/AgentCard.tsx#{focusError && (": "87c9881fa931"
+  },
+  "D01": {
+    "src/components/Header.tsx": "875923dd6477"
+  },
+  "D02": {
+    "src/components/Header.tsx#<h1 data-testid=\"Header--title\"": "4f3281b12b3c"
+  },
+  "D03": {
+    "src/components/Header.tsx#data-testid=\"Header--stats\"": "5b859c7ba039"
+  },
+  "D04": {
+    "src/components/Header.tsx#{attentionAgents.length > 0 && (": "69f8fd317598"
+  },
+  "D05": {
+    "src/components/Header.tsx#data-testid=\"Header--stats\"": "5b859c7ba039"
+  },
+  "D06": {
+    "src/components/Header.tsx#data-testid=\"Header--stats\"": "5b859c7ba039"
+  },
+  "D07": {
+    "src/layouts/App.tsx#{error && (": "206c45c072ac"
+  },
+  "D08": {
+    "src/components/AttentionBanner.tsx": "a0d57ee4aa4d"
+  },
+  "D09": {
+    "src/components/AttentionBanner.tsx#{actNowAgents.map((agent) => {": "9629b62a73fd"
+  },
+  "D10": {
+    "src/layouts/App.tsx#<ViewSwitcher<GroupByOption>": "6e8275cb3505",
+    "src/components/ViewSwitcher.tsx": "c28fc2822ec1"
+  },
+  "D11": {
+    "src/layouts/App.tsx#{hiddenCount > 0 && (": "231ec8af108a"
+  },
+  "D12": {
+    "src/layouts/App.tsx#{finishedCount > 0 && (": "acc0a13ef55c"
+  },
+  "D13": {
+    "src/layouts/App.tsx#<span data-testid=\"App--agent-count\"": "dbdcd146b3d2"
+  },
+  "D14": {
+    "src/layouts/App.tsx#) : visibleAgents.length === 0 ? (": "a9eb4578927a"
+  },
+  "D15": {
+    "src/layouts/App.tsx#{isActiveFilter && displayedAgents.length === 0 ? (": "427ed27544a1"
+  },
+  "G01": {
+    "src/components/ProjectGroup.tsx#<AgentGroupHeader": "35e47e4bf5ea",
+    "src/components/AgentGroupHeader.tsx": "e3fa423b5ffe"
+  },
+  "G02": {
+    "src/components/ProjectGroup.tsx#data-testid=\"ProjectGroup--root-section\"": "484ce88b5763"
+  },
+  "G03": {
+    "src/components/ProjectGroup.tsx#data-testid=\"ProjectGroup--worktree-section\"": "390cab1c2c5a"
+  },
+  "G04": {
+    "src/components/EnvironmentGroup.tsx": "bdcd119eb9e4",
+    "src/components/AgentGroupHeader.tsx": "e3fa423b5ffe"
+  },
+  "G05": {
+    "src/components/EnvironmentGroup.tsx#const staleBadge = (": "822ad89456d1"
+  },
+  "G06": {
+    "src/components/AgentCategoryGrids.tsx": "c58d2271ecde",
+    "src/utils/groupingUtils.ts#export const CATEGORY_ORDER": "688839859e50",
+    "src/utils/groupingUtils.ts#export function groupAgentsByCategory(": "751b26ac5fbe"
+  },
+  "L01": {
+    "src/components/LogDrawer.tsx": "13fec3371f19"
+  },
+  "L02": {
+    "src/components/LogDrawer.tsx#<div className=\"min-w-0 flex-1\">": "0393c88875cb",
+    "src/components/LogDrawer.tsx#<div className=\"flex items-center gap-1 shrink-0\">": "1a3fd3e43515"
+  },
+  "L03": {
+    "src/components/LogDrawer.tsx#{debugCommand && (": "2a88d0a42ef8"
+  },
+  "L04": {
+    "src/components/LogDrawer.tsx#{isReconnecting && (": "20525fe0e284"
+  },
+  "L05": {
+    "src/components/LogDrawer.tsx#{isError && (": "9c0d60185ae8"
+  },
+  "L06": {
+    "src/components/LogDrawer.tsx#{correlatedLogs.length === 0 ? (": "e346b8e7f47e"
+  },
+  "L07": {
+    "src/components/LogFrameItem.tsx#if (isUser) {": "1ff989f76dd3",
+    "src/components/LogFrameItem.tsx#const containerClasses": "3038fb1974e7",
+    "src/components/LogFrameItem.tsx#{processedContent && (": "225681a75951"
+  },
+  "L08": {
+    "src/components/LogFrameItem.tsx#case \"thinking\":": "0d8b4ad1496e",
+    "src/components/LogFrameItem.tsx#<div className=\"flex items-center justify-between gap-2 mb-1": "aa32801c66a9"
+  },
+  "L09": {
+    "src/components/LogFrameItem.tsx#case \"turn_end\":": "a97ba4683018",
+    "src/components/LogFrameItem.tsx#{processedContent && (": "225681a75951",
+    "src/components/TokenUsageBar.tsx": "e079bb4db1ca"
+  },
+  "L10": {
+    "src/components/LogFrameItem.tsx#{isSubagent && (": "79a9697510da",
+    "src/components/LogFrameItem.tsx#const containerClasses": "3038fb1974e7"
+  },
+  "L11": {
+    "src/components/LogFrameItem.tsx#{processedQuestion && (": "7d2431574f02"
+  },
+  "L12": {
+    "src/components/LogFrameItem.tsx#case \"error\":": "9b90d33254fc",
+    "src/components/LogFrameItem.tsx#{processedContent && (": "225681a75951"
+  },
+  "L13": {
+    "src/components/TokenUsageBar.tsx": "e079bb4db1ca"
+  },
+  "M01": {
+    "src/components/StatusBadge.tsx#indicatorClass: \"bg-blue-400 animate-pulse\"": "0b02284b1202"
+  },
+  "M02": {
+    "src/components/StatusBadge.tsx#RUNNING: {": "5a777e305bd7",
+    "src/components/Header.tsx#{attentionAgents.length > 0 && (": "69f8fd317598"
+  },
+  "M03": {
+    "src/components/AgentCard.tsx#{isFocusing ? (": "1f2680a254d4",
+    "src/components/IconWrapper.tsx": "1f468984127f"
+  },
+  "M04": {
+    "src/components/AgentCard.tsx#{showSubagents && activity.activeSubagents": "62dbd56c5888"
+  },
+  "M05": {
+    "src/components/LogDrawer.tsx#useLayoutEffect(() => {": "a7bc1816bdfe",
+    "src/utils/LogBuffer.ts#public prepend(": "a38734f2e96c"
+  },
+  "T01": {
+    "src/components/ToolExecutionBlock.tsx#bg-slate-900/90 border-b border-slate-800": "60671026a5f1",
+    "src/components/ToolExecutionBlock.tsx#p-2.5 bg-slate-950 text-slate-200": "3beb98eafe6b"
+  },
+  "T02": {
+    "src/components/ToolExecutionBlock.tsx#<div className=\"mt-1.5 rounded border": "8ae0ce6fe368",
+    "src/components/AnsiText.tsx": "876d40980693"
+  },
+  "T03": {
+    "src/components/ToolExecutionBlock.tsx#const isFailure =": "d87091d15e60",
+    "src/components/ToolExecutionBlock.tsx#const streamType =": "00746298d744",
+    "src/components/ToolExecutionBlock.tsx#const statusBadgeClass =": "c8ef6b9bef9d"
+  },
+  "T04": {
+    "src/components/ToolExecutionBlock.tsx#const renderStatusBadge": "e9a9a5c7c673",
+    "src/components/ToolExecutionBlock.tsx#const statusText =": "eb518f0e1721",
+    "src/components/ToolExecutionBlock.tsx#const statusBadgeClass =": "c8ef6b9bef9d"
+  },
+  "T05": {
+    "src/components/ToolExecutionBlock.tsx#data-testid=\"ToolExecutionBlock--params\"": "c274b93ec7c3"
+  },
+  "T06": {
+    "src/components/ToolExecutionBlock.tsx#{toolInput &&": "ab6083d9d494"
+  },
+  "T07": {
+    "src/components/DiffViewer.tsx#<div className=\"flex items-center space-x-2 min-w-0 flex-1 mr-2\">": "e0c61172a76f",
+    "src/components/DiffViewer.tsx#<div className=\"overflow-x-auto max-h-80": "ecd18d12eeab"
+  },
+  "T08": {
+    "src/components/DiffViewer.tsx#<div className=\"flex items-center space-x-2 min-w-0 flex-1 mr-2\">": "e0c61172a76f",
+    "src/components/DiffViewer.tsx#{payload.content ? (": "2f5490193957",
+    "src/components/DiffViewer.tsx#className=\"overflow-x-auto max-h-72": "e710412c6d6e"
+  },
+  "T09": {
+    "src/components/ToolExecutionBlock.tsx#{hasCopiedCommand ? (": "17dcd7abb9f0"
+  },
+  "W01": {
+    "src/components/StateHelpDialog.tsx": "f3130303b607"
+  },
+  "W02": {
+    "src/components/StateHelpDialog.tsx#hasUnseenCompletion={true}": "d580e0f388fe",
+    "src/components/StateHelpDialog.tsx#Completed turn</p>": "d2781ca63401"
+  },
+  "W03": {
+    "src/components/TokensDialog.tsx": "b957de099da5"
+  },
+  "W04": {
+    "src/components/TokensDialog.tsx#<form data-testid=\"TokensDialog--create-form\"": "83c92d7b971a"
+  },
+  "W05": {
+    "src/components/TokensDialog.tsx#{revealedSecret && (": "b081b0642a26"
+  },
+  "W06": {
+    "src/components/TokensDialog.tsx#{tokens.map((token) => {": "83e39e49d07b"
+  },
+  "W07": {
+    "src/components/TokensDialog.tsx#{!isRevoked && isConfirming && (": "0efd37f49902"
+  },
+  "W08": {
+    "src/components/TokensDialog.tsx#{tokens.map((token) => {": "83e39e49d07b"
+  },
+  "W09": {
+    "src/components/TokensDialog.tsx#{isConfirmingClose ? (": "ba48b8869f19"
+  },
+  "W10": {
+    "src/components/TokensDialog.tsx#{loadState === \"error\" && (": "4af4ba2063d8"
+  },
+  "W11": {
+    "src/components/TokensDialog.tsx#{loadState === \"ready\" && tokens.length === 0 && (": "9d38f83fafe1"
+  },
+  "shared": {
+    "src/theme.css": "f71c6c4b4e68"
+  }
+}
