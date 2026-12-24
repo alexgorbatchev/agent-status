@@ -1285,3 +1285,92 @@ fn an_update_from_a_new_copy_lists_its_environment() {
         .unwrap();
     assert_eq!(batch.updates[0].source_environments, ["laptop", "server"]);
 }
+
+#[test]
+fn subagents_do_not_replace_the_process_that_has_a_copy_open() {
+    let with_subagent = |mut frame: TelemetryFrame, id: &str| {
+        frame.subagent_id = Some(id.into());
+        frame
+    };
+    // A subagent inside a session, and a child session whose every event names itself.
+    for own in [None, Some(SHARED)] {
+        let main = |environment: &str, seq, event: &str, id: &str, at| {
+            let frame = copy(environment, seq, event, id, at);
+            match own {
+                Some(id) => with_subagent(frame, id),
+                None => frame,
+            }
+        };
+        let inner = |environment: &str, seq, event: &str, at| {
+            with_subagent(copy(environment, seq, event, "", at), "inner")
+        };
+        let mut ingest = ingester();
+        ingest
+            .process_frames(
+                "laptop",
+                &[
+                    main("laptop", 1, "run_started", "", 1000),
+                    inner("laptop", 2, "run_started", 1001),
+                ],
+                1001,
+            )
+            .unwrap();
+        ingest
+            .process_frames(
+                "server",
+                &[
+                    main("server", 1, "run_started", "", 1100),
+                    inner("server", 2, "run_started", 1101),
+                    inner("server", 3, "run_exited", 1102),
+                ],
+                1102,
+            )
+            .unwrap();
+        ingest
+            .process_frames("laptop", &[inner("laptop", 3, "run_exited", 1200)], 1200)
+            .unwrap();
+        assert_eq!(shared(&ingest).environment.id, "laptop", "{own:?}");
+        ingest
+            .process_frames("laptop", &[main("laptop", 4, "run_exited", "", 1300)], 1300)
+            .unwrap();
+        let agent = shared(&ingest);
+        assert_eq!(agent.environment.id, "server", "{own:?}");
+        assert_eq!(agent.activity.lifecycle, LifecycleState::Running, "{own:?}");
+        assert_eq!(agent.activity.current_run.unwrap().pid, 34, "{own:?}");
+    }
+}
+
+#[test]
+fn a_machine_that_was_briefly_offline_can_take_its_open_session_back() {
+    let mut ingest = ingester();
+    ingest
+        .process_frames(
+            "laptop",
+            &[copy("laptop", 1, "run_started", "", 1000)],
+            1000,
+        )
+        .unwrap();
+    let later = 100_000;
+    ingest
+        .process_frames(
+            "server",
+            &[
+                copy("server", 1, "run_started", "", later),
+                copy("server", 2, "turn_start", "1", later),
+            ],
+            later,
+        )
+        .unwrap();
+    assert_eq!(shared(&ingest).environment.id, "server");
+    ingest.heartbeat("laptop", later + 1000, 0).unwrap();
+    ingest
+        .process_frames(
+            "server",
+            &[copy("server", 3, "run_exited", "", later + 2000)],
+            later + 2000,
+        )
+        .unwrap();
+    let agent = shared(&ingest);
+    assert_eq!(agent.environment.id, "laptop");
+    assert_eq!(agent.activity.lifecycle, LifecycleState::Running);
+}

@@ -103,6 +103,7 @@ impl Role {
             agent.activity.lifecycle == LifecycleState::Running && !agent.environment.is_stale;
         match frame.event_type.as_str() {
             "run_exited" => Self::Ignored,
+            "run_started" if !is_own_process(frame) => Self::Ignored,
             "run_started" if is_running => Self::Ignored,
             "run_started" => Self::Successor,
             // Another copy of a record we have is not new activity.
@@ -111,12 +112,21 @@ impl Role {
         }
     }
 }
+/// Whether a lifecycle event is about the session's own process. A subagent inside a session has
+/// its own ID; a child session that is itself a subagent names itself.
+fn is_own_process(frame: &TelemetryFrame) -> bool {
+    frame
+        .subagent_id
+        .as_ref()
+        .is_none_or(|id| id.is_empty() || *id == frame.session_id)
+}
 /// Drops what described the previous environment's processes. A turn end finishes a turn whose
 /// start this session already recorded.
 fn hand_over(activity: &mut AgentActivity, frame: &TelemetryFrame) {
-    // `run_started` opens its own run.
-    activity.current_run =
-        (frame.event_type != "run_started").then(|| classifier::run(frame, frame.timestamp));
+    // A root `run_started` opens its own run.
+    let opens_run = frame.event_type == "run_started"
+        && frame.subagent_id.as_ref().is_none_or(String::is_empty);
+    activity.current_run = (!opens_run).then(|| classifier::run(frame, frame.timestamp));
     activity.lifecycle = LifecycleState::Running;
     activity.activity = if frame.event_type == "turn_end" {
         ActivityState::Busy
@@ -131,26 +141,29 @@ fn hand_over(activity: &mut AgentActivity, frame: &TelemetryFrame) {
     activity.rate_limit_reset_at = None;
     activity.retry_after_seconds = None;
 }
-/// The previous environment's process, if it still has the session open.
+/// The previous environment's process, which may still have the session open. Whether that
+/// machine is still reporting is checked when this is used.
 fn open_frame(agent: &AgentState, successor: &TelemetryFrame) -> Option<TelemetryFrame> {
     let run = agent.activity.current_run.as_ref()?;
-    (agent.activity.lifecycle == LifecycleState::Running && !agent.environment.is_stale).then(
-        || TelemetryFrame {
-            version: successor.version.clone(),
-            env_id: agent.environment.id.clone(),
-            environment: agent.environment.clone(),
-            agent_id: agent.id.clone(),
-            session_id: agent.session_id.clone(),
-            pid: run.pid,
-            harness: agent.harness.clone(),
-            harness_version: run.harness_version.clone(),
-            project: agent.project.clone(),
-            workspace: agent.workspace.clone(),
-            timestamp: run.started_at,
-            event_type: "run_started".into(),
-            ..Default::default()
-        },
-    )
+    (agent.activity.lifecycle == LifecycleState::Running).then(|| TelemetryFrame {
+        version: successor.version.clone(),
+        env_id: agent.environment.id.clone(),
+        environment: agent.environment.clone(),
+        agent_id: agent.id.clone(),
+        session_id: agent.session_id.clone(),
+        subagent_id: successor
+            .subagent_id
+            .clone()
+            .filter(|id| *id == successor.session_id),
+        pid: run.pid,
+        harness: agent.harness.clone(),
+        harness_version: run.harness_version.clone(),
+        project: agent.project.clone(),
+        workspace: agent.workspace.clone(),
+        timestamp: run.started_at,
+        event_type: "run_started".into(),
+        ..Default::default()
+    })
 }
 fn find_agent(db: &Connection, id: &str, now: i64) -> Result<Option<AgentState>> {
     match read::agent(db, id, now) {
@@ -416,7 +429,7 @@ impl Ingestion {
                         agent.source_environments.sort();
                     }
                 }
-                if role == Role::Ignored {
+                if role == Role::Ignored && is_own_process(&frame) {
                     let opened = (frame.event_type == "run_started").then_some(&frame);
                     write::save_open_copy(&tx, &frame.agent_id, environment, opened)?;
                 }
@@ -495,6 +508,7 @@ impl Ingestion {
                 batch.up_to = frame.seq;
                 if frame.event_type == "run_exited"
                     && role == Role::Owner
+                    && is_own_process(&frame)
                     && let Some(mut open) =
                         read::open_copy(&tx, &frame.agent_id, environment, clock)?
                 {
