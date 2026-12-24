@@ -44,6 +44,7 @@ pub fn retention(db: &Connection) -> Result<Option<Retention>> {
 const AGENT_QUERY: &str = "SELECT a.*,e.label AS env_label,e.hostname AS env_hostname,e.platform AS env_platform,
     e.user AS env_user,e.last_heartbeat_at AS env_heartbeat,
     (SELECT json_group_array(environment_id) FROM agent_environments WHERE agent_id=a.id) AS source_environments,
+    (SELECT json_group_array(json_object('harness',harness,'sessionId',session_id)) FROM linked_sessions WHERE agent_id=a.id) AS linked_sessions,
     r.id AS run_id,r.pid AS run_pid,r.harness_version AS run_version,r.started_at AS run_started,r.ended_at AS run_ended
     FROM agents a JOIN environments e ON a.environment_id=e.id LEFT JOIN runs r ON a.current_run_id=r.id";
 
@@ -155,6 +156,7 @@ fn scan_agent(row: &Row<'_>, now: i64) -> Result<AgentState> {
         is_hidden: row.get("is_hidden")?,
         hidden_at: row.get("hidden_at")?,
         source_environments: serde_json::from_str(&row.get::<_, String>("source_environments")?)?,
+        linked_sessions: serde_json::from_str(&row.get::<_, String>("linked_sessions")?)?,
     })
 }
 
@@ -307,6 +309,64 @@ pub fn projects(db: &Connection, now: i64) -> Result<Vec<ProjectGroup>> {
 pub fn distinct_subagents(db: &Connection, id: &str) -> Result<Vec<String>> {
     Ok(db.prepare("SELECT DISTINCT subagent_id FROM telemetry_events WHERE agent_id=? AND subagent_id IS NOT NULL AND subagent_id!='' ORDER BY subagent_id ASC")?
         .query_map([id],|row|row.get(0))?.collect::<std::result::Result<_,_>>()?)
+}
+
+/// Whether a native session is stored, whichever environment supplied it.
+pub fn has_session(db: &Connection, session: &NativeSession) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM agents WHERE harness=? AND session_id=?)",
+        [session.harness.as_str(), &session.session_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// What an agent recorded of the work in one native session.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LinkedWork {
+    pub contribution: crate::write::Contribution,
+    pub is_counted: bool,
+}
+
+fn linked_work(row: &Row<'_>) -> Result<LinkedWork> {
+    let usage: Option<String> = row.get("usage_json")?;
+    Ok(LinkedWork {
+        contribution: crate::write::Contribution {
+            usage: usage
+                .map(|usage| serde_json::from_str(&usage))
+                .transpose()?,
+            cost: row.get("cost_usd")?,
+        },
+        is_counted: row.get("is_counted")?,
+    })
+}
+
+pub fn linked_session(
+    db: &Connection,
+    agent: &str,
+    session: &NativeSession,
+) -> Result<Option<LinkedWork>> {
+    let mut statement = db.prepare_cached(
+        "SELECT * FROM linked_sessions WHERE agent_id=? AND harness=? AND session_id=?",
+    )?;
+    let mut rows = statement.query([agent, session.harness.as_str(), &session.session_id])?;
+    rows.next()?.map(linked_work).transpose()
+}
+
+/// Agents whose totals include work that belongs to this native session.
+pub fn counted_links(
+    db: &Connection,
+    harness: &HarnessType,
+    session_id: &str,
+) -> Result<Vec<(String, LinkedWork)>> {
+    let mut statement = db.prepare_cached(
+        "SELECT * FROM linked_sessions WHERE harness=? AND session_id=? AND is_counted",
+    )?;
+    let mut rows = statement.query([harness.as_str(), session_id])?;
+    let mut links = Vec::new();
+    while let Some(row) = rows.next()? {
+        links.push((row.get("agent_id")?, linked_work(row)?));
+    }
+    Ok(links)
 }
 
 /// Whether this environment last reported that it closed the session.

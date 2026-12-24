@@ -1,4 +1,6 @@
-pub use agent_parser::{DiffHunk, DiffLine, EventData, FileModification, TokenUsage};
+pub use agent_parser::{
+    DiffHunk, DiffLine, EventData, FileModification, NativeSession, TokenUsage,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeMap};
 
 macro_rules! string_enum {
@@ -157,6 +159,10 @@ pub struct AgentState {
     /// Every environment that supplied this session. `environment` is the one running it last.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub source_environments: Vec<String>,
+    /// Native sessions that also record work in this T3 Code thread. While one is stored, its own
+    /// totals count that work and this agent's do not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub linked_sessions: Vec<NativeSession>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -204,6 +210,12 @@ impl TelemetryFrame {
         self.subagent_id
             .as_deref()
             .filter(|id| !id.is_empty() && *id != self.session_id)
+    }
+}
+impl From<agent_parser::Harness> for HarnessType {
+    fn from(harness: agent_parser::Harness) -> Self {
+        serde_json::from_value(serde_json::Value::from(harness.as_str()))
+            .expect("harness types deserialize from any string")
     }
 }
 /// Whether a session ID can only name one session anywhere, so copies on two machines are the

@@ -322,16 +322,21 @@ impl Classifier {
             .activity
             .subagent_count
             .max(known.len().min(i64::MAX as usize) as i64);
-        // Timers save the in-memory copy, so it needs the new totals too.
         if let Some(context) = context {
-            context.root.usage = agent.activity.usage.clone();
-            context.root.cost = agent.activity.cost.clone();
             context.root.subagent_count = agent.activity.subagent_count;
             context.seen = known;
         }
+        self.sync_totals(&agent);
         Outcome {
             agent,
             summary: None,
+        }
+    }
+    /// Timers save the in-memory copy, so it needs totals that changed outside an event.
+    pub(crate) fn sync_totals(&mut self, agent: &AgentState) {
+        if let Some(context) = self.contexts.get_mut(&agent.id) {
+            context.root.usage = agent.activity.usage.clone();
+            context.root.cost = agent.activity.cost.clone();
         }
     }
     /// Whether the next frame continues in-memory state rather than restoring it.

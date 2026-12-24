@@ -3,7 +3,7 @@
 # What It Does
 
 - **Durable state**: Stores environments, runs, agents, telemetry, observer cursors, explicit skill, command, and MCP usage, and per-machine ingest token digests.
-- **Historical upgrades**: Migrates schema versions 1–17 and backfills usage from retained telemetry.
+- **Historical upgrades**: Migrates schema versions 1–18 and backfills usage from retained telemetry.
 - **Incremental reclamation**: An existing database is rebuilt once to enable incremental auto-vacuum. The rebuild can require up to twice the database size in free disk space and truncates the WAL afterward.
 - **Dashboard queries**: Reads filtered agents, projects, attention counts, paginated events, subagents, and usage summaries.
 - **Read-only access**: Opens dashboard databases without creating or upgrading them.
@@ -57,6 +57,7 @@ fn main() -> agent_status_store::Result<()> {
 | `write::{save_agent, record_event, save_cursor}` | State, telemetry/usage, and cursor writes inside a caller transaction |
 | `write::{upsert_environment, heartbeat, dropped_frames}` | Environment identity and delivery health updates |
 | `write::{set_visibility, dismiss_completion, end_current_run}` | Explicit state mutations |
+| `read::{linked_session, counted_links}`, `write::save_linked_session` | Work a T3 Code thread shares with a native session |
 | `read::shared_session`, `write::{add_session_source, release_session}` | Find a session supplied by another environment, record suppliers, and hand over its run and focus |
 | `read::event_source` | The stored delivery of an event's source, with the tokens and cost it added |
 | `write::save_retention`, `read::retention` | The saved retention mode |

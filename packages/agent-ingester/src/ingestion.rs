@@ -8,13 +8,13 @@ use agent_common::{
     types::*,
 };
 use agent_status_store::{
-    read,
+    read::{self, LinkedWork},
     write::{self, Contribution},
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::Path,
 };
 
@@ -163,6 +163,11 @@ fn open_frame(agent: &AgentState, successor: &TelemetryFrame) -> Option<Telemetr
         ..Default::default()
     })
 }
+/// Links by an ID that could repeat might name another session, so they are ignored.
+fn is_global_native_session(session: &NativeSession) -> bool {
+    let harness = HarnessType::from(session.harness);
+    is_global_session_id(&harness, &session.session_id)
+}
 fn find_agent(db: &Connection, id: &str, now: i64) -> Result<Option<AgentState>> {
     match read::agent(db, id, now) {
         Ok(agent) => Ok(Some(agent)),
@@ -198,6 +203,20 @@ fn contribution(
             .map(|_| difference(&after.usage, &before.0)),
         cost: total_cost(after) - before.1,
     }
+}
+/// Adds one event's contribution to the work recorded for its native session, replacing what an
+/// earlier revision of the event added.
+fn add_linked(total: &mut Contribution, added: &Contribution, replaced: Option<&Contribution>) {
+    let mut usage = total.usage.take().unwrap_or_default();
+    if let Some(added) = &added.usage {
+        // `a - (0 - b)` adds with the same saturation as the rest of the accounting.
+        usage = difference(&usage, &difference(&TokenUsage::default(), added));
+    }
+    if let Some(replaced) = replaced.and_then(|replaced| replaced.usage.as_ref()) {
+        usage = difference(&usage, replaced);
+    }
+    total.usage = Some(usage);
+    total.cost += added.cost - replaced.map_or(0.0, |replaced| replaced.cost);
 }
 /// Removes what an earlier revision added, so the new revision is counted once.
 fn withdraw(activity: &mut AgentActivity, previous: &Contribution) {
@@ -360,6 +379,8 @@ impl Ingestion {
                 ..Default::default()
             };
             let mut grants = BTreeMap::new();
+            // Agents whose totals changed because a native session arrived.
+            let mut corrected = BTreeSet::new();
             // The flag marks a process another environment opened earlier and still has open.
             let mut queue: VecDeque<_> =
                 frames.iter().map(|frame| (frame.clone(), false)).collect();
@@ -446,7 +467,22 @@ impl Ingestion {
                     batch.up_to = frame.seq;
                     continue;
                 }
-                if let (Some(agent), Some(stored)) = (&mut existing, &stored) {
+                let is_new_session = existing.is_none();
+                let mut linked = match &frame.data.native_session {
+                    Some(session) if is_global_native_session(session) => {
+                        let work = match read::linked_session(&tx, &frame.agent_id, session)? {
+                            Some(work) => work,
+                            None => LinkedWork {
+                                is_counted: !read::has_session(&tx, session)?,
+                                ..Default::default()
+                            },
+                        };
+                        Some((session.clone(), work))
+                    }
+                    _ => None,
+                };
+                let is_counted = linked.as_ref().is_none_or(|(_, work)| work.is_counted);
+                if is_counted && let (Some(agent), Some(stored)) = (&mut existing, &stored) {
                     withdraw(&mut agent.activity, &stored.contribution);
                 }
                 if role == Role::Successor
@@ -478,7 +514,7 @@ impl Ingestion {
                     seen.retain(|id| *id != frame.session_id);
                     seen
                 };
-                let outcome = if role == Role::Archive
+                let mut outcome = if role == Role::Archive
                     && let Some(agent) = existing
                 {
                     self.classifier.add_history(agent, &frame, &seen)
@@ -491,9 +527,49 @@ impl Ingestion {
                         read::is_repeated_prompt(&tx, &frame)?,
                     )
                 };
-                write::save_agent(&tx, &outcome.agent)?;
                 let contribution = contribution(&frame, &before, &outcome.agent.activity);
+                if !is_counted {
+                    // The native session counts this work.
+                    withdraw(&mut outcome.agent.activity, &contribution);
+                    self.classifier.sync_totals(&outcome.agent);
+                }
+                if let Some((session, _)) = &linked
+                    && !outcome.agent.linked_sessions.contains(session)
+                {
+                    outcome.agent.linked_sessions.push(session.clone());
+                }
+                write::save_agent(&tx, &outcome.agent)?;
+                if let Some((session, work)) = &mut linked {
+                    add_linked(
+                        &mut work.contribution,
+                        &contribution,
+                        stored.as_ref().map(|stored| &stored.contribution),
+                    );
+                    write::save_linked_session(&tx, &outcome.agent.id, session, work)?;
+                }
                 write::record_event(&tx, &frame, &contribution)?;
+                if is_new_session {
+                    // T3 Code threads that arrived first counted this session's work themselves.
+                    for (id, mut work) in
+                        read::counted_links(&tx, &frame.harness, &frame.session_id)?
+                    {
+                        if !checkpoints.contains_key(&id) {
+                            checkpoints.insert(id.clone(), self.classifier.checkpoint(&id));
+                        }
+                        let mut thread = read::agent(&tx, &id, clock)?;
+                        withdraw(&mut thread.activity, &work.contribution);
+                        write::save_agent(&tx, &thread)?;
+                        self.classifier.sync_totals(&thread);
+                        work.is_counted = false;
+                        if let Some(session) = thread.linked_sessions.iter().find(|session| {
+                            session.harness.as_str() == frame.harness.as_str()
+                                && session.session_id == frame.session_id
+                        }) {
+                            write::save_linked_session(&tx, &id, session, &work)?;
+                        }
+                        corrected.insert(id);
+                    }
+                }
                 if let Some(token) = focus_token
                     && !is_reopened
                     && grants.len() < focus::MAX_TARGETS
@@ -531,6 +607,10 @@ impl Ingestion {
                 batch.updates.push(outcome.agent);
                 batch.events.push(frame);
                 batch.summaries.extend(outcome.summary);
+            }
+            // These follow the updates that belong to an event, which pair with it by position.
+            for id in corrected {
+                batch.updates.push(read::agent(&tx, &id, clock)?);
             }
             write::save_cursor(&tx, environment, batch.up_to)?;
             tx.commit()?;

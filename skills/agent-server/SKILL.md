@@ -4,7 +4,7 @@ description: Use when operating agent-server to serve Agent Status queries and l
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 13:35
-  last_modified: 2026-12-23 16:52
+  last_modified: 2026-12-23 17:47
   status: current
 ---
 
@@ -59,6 +59,9 @@ Encode an agent ID as one path component.
   spend covers the same agents. Older ones in an archive stay readable by ID.
 - An agent's `sourceEnvironments` lists every environment that supplied the session, and
   `environment` is the one running it last. The `environment` filter matches any of them.
+- A T3 Code thread's `linkedSessions` lists the native sessions behind it. A stored one counts the
+  shared tokens and cost, so the thread's totals leave them out. Shared events carry
+  `nativeSession`.
 - Agents filter by `project`, `environment`, `lifecycle`, `activity` and `hidden=true|false`.
 - Logs take positive `limit` (default 100, maximum 1000), positive `before` event ID, and `subagent`
   (empty selects top-level events).
