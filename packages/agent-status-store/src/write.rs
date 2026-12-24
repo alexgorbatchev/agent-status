@@ -98,7 +98,8 @@ pub fn save_copy(
     Ok(())
 }
 
-/// The tokens and cost one event added to its agent's totals.
+/// The tokens and cost one event adds to its agent's totals, or would add if a native session did
+/// not count them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Contribution {
     pub usage: Option<TokenUsage>,
@@ -183,10 +184,11 @@ pub fn record_event(
             .map(serde_json::to_string)
             .transpose()?;
         tx.execute(
-            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
+            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at,native_session_json)
+            VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
             revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,
-            observations_json=excluded.observations_json,updated_at=excluded.updated_at",
+            observations_json=excluded.observations_json,updated_at=excluded.updated_at,
+            native_session_json=excluded.native_session_json",
             params![
                 frame.agent_id,
                 subagent,
@@ -196,7 +198,13 @@ pub fn record_event(
                 usage,
                 contribution.cost,
                 serde_json::to_string(&observations)?,
-                source.updated_at
+                source.updated_at,
+                frame
+                    .data
+                    .native_session
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?
             ],
         )?;
     }

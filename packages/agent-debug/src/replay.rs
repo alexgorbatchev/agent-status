@@ -204,7 +204,12 @@ pub async fn run_observed(
         let previous = result.agent.clone();
         match ingestion.process_frames(&environment.id, std::slice::from_ref(&frame), now) {
             Ok(batch) => {
-                result.agent = batch.updates.into_iter().last().or(result.agent);
+                // A batch can also correct other agents after this one.
+                result.agent = batch
+                    .updates
+                    .into_iter()
+                    .rfind(|agent| agent.id == agent_id)
+                    .or(result.agent);
                 for job in batch.summaries {
                     let summary = summaries.summarize(cancel, &job.input).await;
                     check_cancel(cancel)?;
