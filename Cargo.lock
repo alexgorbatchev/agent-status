@@ -108,6 +108,9 @@ name = "agent-observer"
 version = "0.1.2"
 dependencies = [
  "agent-common",
+ "agent-ingester",
+ "agent-parser",
+ "agent-status-store",
  "agent-watcher",
  "backoff",
  "clap",
@@ -121,6 +124,7 @@ dependencies = [
  "path-clean",
  "pathdiff",
  "percent-encoding",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",
@@ -133,12 +137,13 @@ dependencies = [
  "tracing",
  "url",
  "uzers",
+ "zstd",
 ]
 
 [[package]]
 name = "agent-parser"
 version = "0.1.0"
-source = "git+https://github.com/alexgorbatchev/agent-parser.git?rev=c3d6e098c9eb10946ce0de29360b8d23f2070da9#c3d6e098c9eb10946ce0de29360b8d23f2070da9"
+source = "git+https://github.com/alexgorbatchev/agent-parser.git?rev=4f96e9c5316e5c8b17610f5bdc48ffb937c9a48c#4f96e9c5316e5c8b17610f5bdc48ffb937c9a48c"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -209,7 +214,7 @@ dependencies = [
 [[package]]
 name = "agent-watcher"
 version = "0.1.0"
-source = "git+https://github.com/alexgorbatchev/agent-watcher.git?rev=7bf16eed33f49a0648e38e5090371893af24683b#7bf16eed33f49a0648e38e5090371893af24683b"
+source = "git+https://github.com/alexgorbatchev/agent-watcher.git?rev=2ef2cc75f45d51382664564bad6ba9b094553f0e#2ef2cc75f45d51382664564bad6ba9b094553f0e"
 dependencies = [
  "agent-parser",
  "chrono",

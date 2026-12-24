@@ -5,8 +5,13 @@ use agent_common::types::{
 };
 use rusqlite::{OptionalExtension, Transaction, params};
 
+/// For statements that run for every event, which would otherwise be parsed each time.
+fn execute(tx: &Transaction<'_>, sql: &str, params: impl rusqlite::Params) -> Result<usize> {
+    Ok(tx.prepare_cached(sql)?.execute(params)?)
+}
+
 pub fn upsert_environment(tx: &Transaction<'_>, environment: &EnvironmentInfo) -> Result<()> {
-    tx.execute("INSERT INTO environments(id,label,hostname,platform,user,dropped_frames,last_heartbeat_at)
+    execute(tx, "INSERT INTO environments(id,label,hostname,platform,user,dropped_frames,last_heartbeat_at)
         VALUES(?,?,?,?,?,0,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label,hostname=excluded.hostname,
         platform=excluded.platform,user=excluded.user,last_heartbeat_at=excluded.last_heartbeat_at",
         params![environment.id,environment.label,environment.hostname,environment.platform,environment.user,environment.last_heartbeat_at])?;
@@ -30,7 +35,8 @@ pub fn dropped_frames(tx: &Transaction<'_>, environment: &str, count: i64) -> Re
 }
 
 pub fn save_cursor(tx: &Transaction<'_>, environment: &str, sequence: i64) -> Result<()> {
-    tx.execute(
+    execute(
+        tx,
         "INSERT INTO observer_cursors(environment_id,last_seq) VALUES(?,?)
         ON CONFLICT(environment_id) DO UPDATE SET last_seq=excluded.last_seq",
         params![environment, sequence],
@@ -63,7 +69,8 @@ pub fn add_session_source(
     environment: &EnvironmentInfo,
 ) -> Result<()> {
     upsert_environment(tx, environment)?;
-    tx.execute(
+    execute(
+        tx,
         "INSERT INTO agent_environments(agent_id,environment_id) VALUES(?,?) ON CONFLICT DO NOTHING",
         params![agent, environment.id],
     )?;
@@ -119,7 +126,8 @@ pub fn save_linked_session(
         .as_ref()
         .map(serde_json::to_string)
         .transpose()?;
-    tx.execute(
+    execute(
+        tx,
         "INSERT INTO linked_sessions(agent_id,harness,session_id,usage_json,cost_usd,is_counted)
         VALUES(?,?,?,?,?,?) ON CONFLICT(agent_id,harness,session_id) DO UPDATE SET
         usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,is_counted=excluded.is_counted",
@@ -165,7 +173,8 @@ pub fn record_event(
     let previous = stored.as_ref().map(|stored| stored.event_id);
     let replaced = match previous {
         Some(id) => {
-            tx.execute(
+            execute(
+                tx,
                 "UPDATE telemetry_events SET event_type=?,timestamp=?,data_json=? WHERE id=?",
                 params![frame.event_type, frame.timestamp, data, id],
             )? > 0
@@ -175,13 +184,23 @@ pub fn record_event(
     let id = match previous {
         Some(id) if replaced => id,
         _ => {
-            tx.execute("INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES(?,?,?,?,?)",
-                params![frame.agent_id,frame.subagent_id,frame.event_type,frame.timestamp,data])?;
+            execute(
+                tx,
+                "INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES(?,?,?,?,?)",
+                params![
+                    frame.agent_id,
+                    frame.subagent_id,
+                    frame.event_type,
+                    frame.timestamp,
+                    data
+                ],
+            )?;
             tx.last_insert_rowid()
         }
     };
     for observation in stored.iter().flat_map(|stored| &stored.observations) {
-        tx.execute(
+        execute(
+            tx,
             "DELETE FROM usage_observations WHERE agent_id=? AND observation_id=?",
             params![frame.agent_id, observation],
         )?;
@@ -189,8 +208,11 @@ pub fn record_event(
     let observations = schema::record_usage(tx, frame)?;
     if let Some(source) = &frame.source {
         let subagent = frame.subagent_id.as_deref().unwrap_or_default();
-        if let Some(superseded) = stored.and_then(|stored| stored.revision) {
-            tx.execute(
+        if let Some(superseded) = stored.and_then(|stored| stored.revision)
+            && Some(&superseded) != source.revision.as_ref()
+        {
+            execute(
+                tx,
                 "INSERT INTO superseded_revisions(agent_id,subagent_id,source_id,revision)
                 VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
                 params![frame.agent_id, subagent, source.id, superseded],
@@ -201,12 +223,13 @@ pub fn record_event(
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
-        tx.execute(
-            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at,native_session_json)
-            VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
+        execute(
+            tx,
+            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at,native_session_json,is_historical)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
             revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,
             observations_json=excluded.observations_json,updated_at=excluded.updated_at,
-            native_session_json=excluded.native_session_json",
+            native_session_json=excluded.native_session_json,is_historical=excluded.is_historical",
             params![
                 frame.agent_id,
                 subagent,
@@ -222,7 +245,8 @@ pub fn record_event(
                     .native_session
                     .as_ref()
                     .map(serde_json::to_string)
-                    .transpose()?
+                    .transpose()?,
+                frame.is_historical
             ],
         )?;
     }
@@ -233,7 +257,7 @@ pub fn save_agent(tx: &Transaction<'_>, agent: &AgentState) -> Result<()> {
     upsert_environment(tx, &agent.environment)?;
     let activity = &agent.activity;
     if let Some(run) = &activity.current_run {
-        tx.execute("INSERT INTO runs(id,agent_id,pid,harness_version,started_at,ended_at) VALUES(?,?,?,?,?,?)
+        execute(tx, "INSERT INTO runs(id,agent_id,pid,harness_version,started_at,ended_at) VALUES(?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET pid=excluded.pid,harness_version=excluded.harness_version,
             started_at=excluded.started_at,ended_at=excluded.ended_at",
             params![run.id,agent.id,run.pid,run.harness_version,run.started_at,run.ended_at])?;
@@ -248,7 +272,8 @@ pub fn save_agent(tx: &Transaction<'_>, agent: &AgentState) -> Result<()> {
     } else {
         Some(serde_json::to_string(&activity.active_subagents)?)
     };
-    tx.execute(
+    execute(
+        tx,
         include_str!("sql/save-agent.sql"),
         params![
             agent.id,
@@ -299,7 +324,8 @@ pub fn save_agent(tx: &Transaction<'_>, agent: &AgentState) -> Result<()> {
             activity.summary_updated_at
         ],
     )?;
-    tx.execute(
+    execute(
+        tx,
         "INSERT INTO agent_environments(agent_id,environment_id) VALUES(?,?) ON CONFLICT DO NOTHING",
         params![agent.id, agent.environment.id],
     )?;
@@ -391,6 +417,20 @@ pub fn touch_ingest_token(tx: &Transaction<'_>, id: &str, now: i64) -> Result<()
         return Err(Error::TokenNotFound);
     }
     Ok(())
+}
+
+/// The database's own identity, created on first use.
+pub fn database_id(tx: &Transaction<'_>) -> Result<String> {
+    tx.execute(
+        "INSERT INTO settings(name,value) VALUES('database_id',lower(hex(randomblob(16))))
+        ON CONFLICT(name) DO NOTHING",
+        [],
+    )?;
+    Ok(tx.query_row(
+        "SELECT value FROM settings WHERE name='database_id'",
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 /// Remembers the mode, so a restart without the setting cannot start expiring an archive.

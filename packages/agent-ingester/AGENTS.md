@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 12:27
-last_modified: 2026-12-23 17:22
+last_modified: 2026-12-23 19:20
 status: current
 ---
 
@@ -20,6 +20,8 @@ status: current
 - Refuse unknown ingest secrets from the in-memory active-digest set without owner-thread work. Load the set and apply creations, revocations, and connection registration on the owner thread in commit order; the database lookup stays authoritative, so revocation always closes connections it authenticated and admits no new ones.
 - Check an event's source identity inside the ingestion transaction, before classification. Acknowledge a duplicate without changing state, totals or notifications. For a new revision, remove the previous contribution before adding the new one. Never make this optional.
 - Expire history only in observation mode. Without an explicit setting, continue the mode saved in the database, and fail startup on an invalid one, so a lost or mistyped setting never deletes an archive.
+- Store historical frames without the live classifier: no run, status, attention, summary, timer or notification. Refuse them in observation mode. When live observation later reports an imported event, apply it to live state and count it once. A session without a run stays out of live views.
+- After a storage failure that a retry could fix, close the WebSocket connection. An ACK for a later batch would also cover the failed one.
 - Bind a WebSocket connection to its first environment identity. Preserve replay deduplication and observer generation semantics.
 - Merge a session from another environment only when its ID is globally unique. An environment that has the session open takes over the run, workspace and focus when it has newer activity. An older event from a copy adds history and tokens without touching live state. A handover clears the previous machine's subagents, tool and in-memory state. When the owner exits, a machine that still has the session open takes over. A child session names itself as the subagent of every event: use `TelemetryFrame::inner_subagent` to tell it from a subagent inside a session. Apply another copy's version of a stored record only when both update times prove it newer. Sessions stored separately before this rule stay separate.
 - Read fresh rows for summaries, timers, reconciliation, and HTTP mutations. Apply all background updates atomically. Reject summaries from an old context generation or run.

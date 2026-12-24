@@ -8,7 +8,7 @@ description = "Agent telemetry classification, durable ingestion, and notificati
 [dependencies]
 agent-common = { path = "../agent-common", features = ["local-focus"] }
 agent-status-store = { path = "../agent-status-store" }
-agent-watcher = { git = "https://github.com/alexgorbatchev/agent-watcher.git", rev = "7bf16eed33f49a0648e38e5090371893af24683b" }
+agent-watcher = { git = "https://github.com/alexgorbatchev/agent-watcher.git", rev = "2ef2cc75f45d51382664564bad6ba9b094553f0e" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

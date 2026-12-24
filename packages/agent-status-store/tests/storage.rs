@@ -296,7 +296,11 @@ fn filters_groups_environment_updates_and_missing_agent_errors() {
     second.id = "second".into();
     second.environment.id = "other".into();
     second.environment.label = "Other".into();
-    second.activity.current_run = None;
+    second.activity.current_run = Some(RunInfo {
+        id: "second-run".into(),
+        ended_at: Some(2000),
+        ..Default::default()
+    });
     second.activity.updated_at = 2000;
     second.activity.activity = ActivityState::Idle;
     second.is_hidden = true;
@@ -708,6 +712,7 @@ fn live_views_leave_out_agents_without_a_recent_update_even_with_an_open_run() {
         ("recent", 10_000, true),
         ("expired", 9_999, false),
         ("abandoned", 9_999, true),
+        ("imported", 10_000, false),
     ] {
         let mut agent = fixture();
         agent.id = id.into();
@@ -741,7 +746,7 @@ fn live_views_leave_out_agents_without_a_recent_update_even_with_an_open_run() {
     assert_eq!(groups.iter().map(|g| g.agents.len()).sum::<usize>(), 1);
     assert_eq!(
         read::agents(&db, &Default::default(), now).unwrap().len(),
-        3
+        4
     );
     assert_eq!(read::agent(&db, "expired", now).unwrap().id, "expired");
 }

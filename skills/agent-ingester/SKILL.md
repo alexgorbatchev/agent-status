@@ -4,7 +4,7 @@ description: Use when operating agent-ingester to receive, classify, persist, an
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 12:27
-  last_modified: 2026-12-23 15:27
+  last_modified: 2026-12-23 19:20
   status: current
 ---
 
@@ -58,7 +58,8 @@ value must equal the operator token or a non-revoked per-machine ingest token; a
 401 `Unauthorized` (503 on a storage failure looking up a known token). `hello` binds the connection
 to an environment. A `frames` batch commits state, events, usage, heartbeat and its sequence cursor
 in one transaction, then the daemon sends `{"type":"ack","upTo":N}`. Replayed sequences are skipped;
-failed batches return a typed error without ACK.
+failed batches return a typed error without ACK. `rejected` in the error is the last sequence of a
+batch that would fail again; without it the daemon closes the connection so that the observer resends.
 
 Ingest tokens are `ast_` plus 43 unpadded base64url characters; only SHA-256 digests are stored.
 They never authorize internal HTTP routes and pruning never removes them.
@@ -98,6 +99,8 @@ deletes neither. The database remembers its mode, so dropping the setting does n
 Explicitly starting an archive with `observation` permanently deletes its old history at the next
 cleanup, within an hour. The dashboard shows agents updated in the last 30d in both
 modes. The `/ws/ingest` upgrade response reports the mode in an `agent-status-retention` header.
+`agent-status-database` identifies the database. Frames marked `isHistorical` import stored sessions
+and are refused with code `retention` in observation mode.
 
 ## Summaries, focus and logging
 

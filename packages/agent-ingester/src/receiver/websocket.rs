@@ -41,7 +41,8 @@ pub(super) async fn upgrade(
         Err(rejection) => return rejection.into_response(),
     };
     let guard = receiver.0.connections.token();
-    let retention = receiver.0.retention;
+    let retention = receiver.0.database.retention;
+    let database = receiver.0.database.id.clone();
     let mut response = upgrade
         .max_message_size(64 * 1024 * 1024)
         .max_frame_size(64 * 1024 * 1024)
@@ -54,6 +55,9 @@ pub(super) async fn upgrade(
         Retention::HEADER,
         HeaderValue::from_static(retention.as_str()),
     );
+    response
+        .headers_mut()
+        .insert(Retention::DATABASE_HEADER, database);
     response
 }
 #[derive(Default)]
@@ -104,7 +108,13 @@ impl Receiver {
             principal,
             ..Default::default()
         };
+        let mut must_reconnect = false;
         loop {
+            // Storing a later batch would acknowledge the failed one too. A new connection resends
+            // everything after the last acknowledgement.
+            if must_reconnect {
+                return;
+            }
             let response = tokio::select! {
                 biased;
                 _ = self.0.cancel.cancelled() => return,
@@ -113,10 +123,19 @@ impl Receiver {
                     let Some(Ok(message)) = message else { return; };
                     let Message::Text(text) = message else { continue; };
                     match decode(&text) {
-                        Ok(message) => match self.message(&mut session, message).await {
+                        Ok(message) => {
+                            let last = message.frames.last().map_or(0, |frame| frame.seq);
+                            match self.message(&mut session, message).await {
                             Ok(response) => response,
-                            Err(error) => Some(failure(&error)),
-                        },
+                            Err(error) => {
+                                must_reconnect = last > 0 && is_retryable(&error);
+                                Some(IngesterMessage {
+                                    rejected: if must_reconnect { 0 } else { last.max(0) },
+                                    ..failure(&error)
+                                })
+                            }
+                            }
+                        }
                         Err(_) => Some(IngesterMessage {
                             kind: "error".into(),
                             code: "malformed".into(),
@@ -345,6 +364,13 @@ fn decode(text: &str) -> Result<ObserverMessage, serde_json::Error> {
     serde_json::from_str(text)
 }
 
+fn is_retryable(error: &owner::Error) -> bool {
+    match error {
+        owner::Error::Ingestion(error) => error.is_retryable(),
+        owner::Error::Closed | owner::Error::Panicked | owner::Error::Join(_) => true,
+    }
+}
+
 fn failure(error: &owner::Error) -> IngesterMessage {
     let (code, message) = match error {
         owner::Error::Ingestion(ingestion::Error::Version) => {
@@ -357,6 +383,10 @@ fn failure(error: &owner::Error) -> IngesterMessage {
         owner::Error::Ingestion(ingestion::Error::Identity) => {
             ("identity", "invalid telemetry agent identity")
         }
+        owner::Error::Ingestion(ingestion::Error::Retention) => (
+            "retention",
+            "importing stored sessions needs an ingester in archival mode",
+        ),
         owner::Error::Ingestion(ingestion::Error::Sequence) => {
             ("sequence", "telemetry sequence must be positive")
         }

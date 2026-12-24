@@ -13,4 +13,4 @@
 			SUM(a.cost_usd) AS total_spend
 		FROM agents a LEFT JOIN runs r ON a.current_run_id=r.id
 		LEFT JOIN environments e ON a.environment_id = e.id
-		WHERE a.updated_at >= ?
+		WHERE a.updated_at >= ? AND EXISTS(SELECT 1 FROM runs WHERE agent_id=a.id)

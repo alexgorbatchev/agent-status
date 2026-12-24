@@ -202,6 +202,10 @@ pub struct TelemetryFrame {
     /// Absent for lifecycle events and frames from observers that predate source identities.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<EventSource>,
+    /// Read from a stored session rather than observed. It adds history and totals, and never
+    /// changes live state. A historical `run_started` only describes the session.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_historical: bool,
 }
 impl TelemetryFrame {
     /// The subagent inside this session that the event belongs to. A child session names itself in
@@ -279,6 +283,9 @@ pub struct IngesterMessage {
     pub kind: String,
     #[serde(skip_serializing_if = "is_zero")]
     pub up_to: i64,
+    /// With an error: the last sequence of the frames that were refused and must not be resent.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rejected: i64,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub code: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -341,6 +348,8 @@ pub enum Retention {
 impl Retention {
     /// The WebSocket upgrade response header that tells observers the active mode.
     pub const HEADER: &'static str = "agent-status-retention";
+    /// Names the database, so an observer knows whether its earlier import went there.
+    pub const DATABASE_HEADER: &'static str = "agent-status-database";
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Observation => "observation",

@@ -1,7 +1,12 @@
 use agent_common::types::*;
 use agent_ingester::{
-    classifier::Config, herdr, ingestion::Ingestion, notify::Publisher, owner::Owner,
-    receiver::Receiver, summarizer::Summarizer,
+    classifier::Config,
+    herdr,
+    ingestion::Ingestion,
+    notify::Publisher,
+    owner::Owner,
+    receiver::{Database, Receiver},
+    summarizer::Summarizer,
 };
 use agent_status_store::read;
 use futures_util::{SinkExt, StreamExt};
@@ -59,7 +64,10 @@ impl Fixture {
             publisher.clone(),
             summary,
             token.into(),
-            Retention::Archival,
+            Database {
+                id: "database".parse().unwrap(),
+                retention: Retention::Archival,
+            },
             watcher,
             Arc::new(herdr::Client::new(dir.path().join("herdr.sock"))),
         );
@@ -94,6 +102,7 @@ impl Fixture {
             .insert("Authorization", format!("Bearer {bearer}").parse().unwrap());
         let (socket, response) = connect_async(request).await?;
         assert_eq!(response.headers()[Retention::HEADER], "archival");
+        assert_eq!(response.headers()[Retention::DATABASE_HEADER], "database");
         Ok(socket)
     }
     async fn shutdown(self) {
@@ -389,7 +398,9 @@ async fn failures_never_acknowledge_or_partially_commit_and_http_mutations_are_t
         ))
         .await
         .unwrap();
-    assert_eq!(message(&mut socket).await["type"], "error");
+    let refused = message(&mut socket).await;
+    assert_eq!(refused["type"], "error");
+    assert_eq!(refused["rejected"], 1);
     fixture
         .owner
         .call(|ingestion| {
@@ -1327,4 +1338,49 @@ async fn focus_follows_a_copied_session_and_each_machine_keeps_its_own_credentia
         assert_eq!(result.await.unwrap().status(), 200);
         fixture.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn frames_that_a_busy_database_could_not_store_are_never_acknowledged_by_later_ones() {
+    let fixture = Fixture::new(Config::default()).await;
+    fixture
+        .owner
+        .call(|ingestion| {
+            ingestion
+                .connection()
+                .busy_timeout(Duration::from_millis(10))?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut socket = fixture.socket().await;
+    let other = rusqlite::Connection::open(fixture._dir.path().join("data.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    // The observer sends without waiting for replies.
+    for seq in [1, 2] {
+        send_json(
+            &mut socket,
+            json!({"type":"frames","envId":"env","frames":[frame(seq, "turn_start")]}),
+        )
+        .await;
+    }
+    let failed = message(&mut socket).await;
+    assert_eq!(failed["code"], "storage");
+    assert!(failed["rejected"].is_null(), "the observer resends it");
+    other.execute_batch("ROLLBACK").unwrap();
+    assert!(
+        !matches!(
+            tokio::time::timeout(Duration::from_secs(3), socket.next()).await,
+            Err(_) | Ok(Some(Ok(Message::Text(_))))
+        ),
+        "the connection closes without another reply"
+    );
+    let mut socket = fixture.socket().await;
+    send_json(
+        &mut socket,
+        json!({"type":"frames","envId":"env","frames":[frame(1, "turn_start"), frame(2, "turn_start")]}),
+    )
+    .await;
+    assert_eq!(message(&mut socket).await["upTo"], 2);
+    fixture.shutdown().await;
 }

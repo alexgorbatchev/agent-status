@@ -4,7 +4,7 @@ use agent_common::{types::TelemetryFrame, usage};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::HashSet;
 
-pub const VERSION: i64 = 18;
+pub const VERSION: i64 = 19;
 
 pub fn migrate(db: &mut Connection) -> Result<()> {
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -116,6 +116,11 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
                 add_columns(&tx, "event_sources", &[("native_session_json", "TEXT")])?;
                 tx.execute_batch(include_str!("sql/v18.sql"))?;
             }
+            19 => add_columns(
+                &tx,
+                "event_sources",
+                &[("is_historical", "INTEGER NOT NULL DEFAULT 0")],
+            )?,
             _ => unreachable!("every version in the bounded migration sequence is implemented"),
         }
         tx.pragma_update(None, "user_version", next)?;

@@ -15,7 +15,8 @@ pub struct AgentFilter {
     pub lifecycle: Option<LifecycleState>,
     pub activity: Option<ActivityState>,
     pub hidden: Option<bool>,
-    /// Only agents updated at or after this time.
+    /// Only agents that were observed running and updated at or after this time. A session known
+    /// only from an import has no run.
     pub live_since: Option<i64>,
 }
 
@@ -175,7 +176,7 @@ pub fn focus_token(db: &Connection, agent: &str) -> Result<Option<String>> {
 
 pub fn agent(db: &Connection, id: &str, now: i64) -> Result<AgentState> {
     let query = format!("{AGENT_QUERY} WHERE a.id=?");
-    let mut statement = db.prepare(&query)?;
+    let mut statement = db.prepare_cached(&query)?;
     let mut rows = statement.query([id])?;
     rows.next()?
         .map(|row| scan_agent(row, now))
@@ -215,7 +216,8 @@ pub fn agents(db: &Connection, filter: &AgentFilter, now: i64) -> Result<Vec<Age
         values.push(Value::Integer(i64::from(hidden)));
     }
     if let Some(since) = filter.live_since {
-        where_clauses.push("a.updated_at>=?".into());
+        where_clauses
+            .push("a.updated_at>=? AND EXISTS(SELECT 1 FROM runs WHERE agent_id=a.id)".into());
         values.push(Value::Integer(since));
     }
     let condition = if where_clauses.is_empty() {
@@ -235,11 +237,8 @@ pub fn agents(db: &Connection, filter: &AgentFilter, now: i64) -> Result<Vec<Age
 
 pub fn last_sequence(db: &Connection, environment: &str) -> Result<i64> {
     Ok(db
-        .query_row(
-            "SELECT last_seq FROM observer_cursors WHERE environment_id=?",
-            [environment],
-            |row| row.get(0),
-        )
+        .prepare_cached("SELECT last_seq FROM observer_cursors WHERE environment_id=?")?
+        .query_row([environment], |row| row.get(0))
         .optional()?
         .unwrap_or(0))
 }
@@ -304,6 +303,22 @@ pub fn projects(db: &Connection, now: i64) -> Result<Vec<ProjectGroup>> {
         group.agents.push(agent);
     }
     Ok(groups)
+}
+
+/// Whether an event of this subagent is stored.
+pub fn has_subagent(db: &Connection, agent: &str, subagent: &str) -> Result<bool> {
+    Ok(db
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM event_sources WHERE agent_id=? AND subagent_id=?)",
+        )?
+        .query_row([agent, subagent], |row| row.get(0))?)
+}
+
+/// Whether a session was ever observed running, rather than only imported.
+pub fn has_run(db: &Connection, agent: &str) -> Result<bool> {
+    Ok(db
+        .prepare_cached("SELECT EXISTS(SELECT 1 FROM runs WHERE agent_id=?)")?
+        .query_row([agent], |row| row.get(0))?)
 }
 
 pub fn distinct_subagents(db: &Connection, id: &str) -> Result<Vec<String>> {
@@ -420,9 +435,7 @@ pub fn shared_session(db: &Connection, frame: &TelemetryFrame) -> Result<Option<
     if !is_global_session_id(&frame.harness, &frame.session_id) {
         return Ok(None);
     }
-    Ok(db
-        .query_row(
-            "SELECT id FROM agents WHERE harness=? AND session_id=? ORDER BY updated_at DESC,id LIMIT 1",
+    Ok(db.prepare_cached("SELECT id FROM agents WHERE harness=? AND session_id=? ORDER BY updated_at DESC,id LIMIT 1")?.query_row(
             [frame.harness.as_str(), &frame.session_id],
             |row| row.get(0),
         )
@@ -434,6 +447,8 @@ pub fn shared_session(db: &Connection, frame: &TelemetryFrame) -> Result<Option<
 pub struct StoredSource {
     /// The frame's revision was already applied, or another copy supplied a newer one.
     pub is_duplicate: bool,
+    /// Its event was imported and has not been observed live, so live state does not reflect it.
+    pub is_historical: bool,
     pub revision: Option<String>,
     pub updated_at: Option<i64>,
     pub event_id: i64,
@@ -453,7 +468,7 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
             revision IS ?4 OR EXISTS(SELECT 1 FROM superseded_revisions r WHERE r.agent_id=?1
                 AND r.subagent_id=?2 AND r.source_id=?3 AND r.revision=?4)
                 OR COALESCE(updated_at>?5,0),
-            updated_at,native_session_json
+            updated_at,native_session_json,is_historical
             FROM event_sources WHERE agent_id=?1 AND subagent_id=?2 AND source_id=?3",
         )?
         .query_row(
@@ -474,6 +489,7 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
                     row.get(5)?,
                     row.get(6)?,
                     row.get::<_, Option<String>>(7)?,
+                    row.get(8)?,
                 ))
             },
         )
@@ -488,9 +504,11 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
             is_duplicate,
             updated_at,
             native_session,
+            is_historical,
         )| {
             Ok(StoredSource {
                 is_duplicate,
+                is_historical,
                 updated_at,
                 native_session: native_session
                     .map(|session| serde_json::from_str(&session))
@@ -590,6 +608,7 @@ pub fn events(
                 serde_json::from_str(&data)?
             },
             source: None,
+            is_historical: false,
         });
     }
     Ok(result)

@@ -6,7 +6,7 @@ use crate::{
     ingestion::Ingestion,
     notify::Publisher,
     owner::{self, Owner},
-    receiver::{Receiver, wall_time},
+    receiver::{Database, Receiver, wall_time},
     reconciler::ReconcileConfig,
     summarizer::Summarizer,
 };
@@ -78,10 +78,15 @@ impl Daemon {
         // Save the mode only once this daemon holds the socket, not when another one is running.
         let requested = options.retention;
         let configured = owner
-            .call(move |ingestion| ingestion.configure_retention(requested))
+            .call(move |ingestion| {
+                Ok((
+                    ingestion.configure_retention(requested)?,
+                    ingestion.database_id()?,
+                ))
+            })
             .await;
-        let retention = match configured {
-            Ok(retention) => retention,
+        let (retention, id) = match configured {
+            Ok(configured) => configured,
             Err(error) => {
                 let _ = publisher.shutdown().await;
                 owner.shutdown().await?;
@@ -93,7 +98,12 @@ impl Daemon {
             publisher.clone(),
             summary,
             options.token,
-            retention,
+            Database {
+                id: id
+                    .parse()
+                    .expect("a hexadecimal ID is a valid header value"),
+                retention,
+            },
             Arc::new(herdr::Client::new(options.herdr_socket)),
         );
         if let Err(error) = receiver.load_tokens().await {

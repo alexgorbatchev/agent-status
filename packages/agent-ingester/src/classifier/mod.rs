@@ -332,6 +332,56 @@ impl Classifier {
             summary: None,
         }
     }
+    /// Adds an event of a stored session. The session keeps its own times and never looks live.
+    /// `was_live` keeps the workspace that live observation resolved while the session ran.
+    pub(crate) fn import(
+        &mut self,
+        existing: Option<AgentState>,
+        frame: &TelemetryFrame,
+        seen: &[String],
+        was_live: bool,
+    ) -> AgentState {
+        let at = frame.timestamp;
+        let mut agent = existing.unwrap_or_else(|| AgentState {
+            activity: AgentActivity {
+                lifecycle: LifecycleState::Exited,
+                current_run: None,
+                ..new_agent(frame, at).activity
+            },
+            ..new_agent(frame, at)
+        });
+        let activity = &mut agent.activity;
+        activity.first_started_at = activity.first_started_at.min(at);
+        if frame.inner_subagent().is_none() {
+            // A subagent can be imported before its session and work somewhere else.
+            if !was_live
+                && agent.environment.id == frame.environment.id
+                && !frame.workspace.cwd.is_empty()
+            {
+                agent.project = frame.project.clone();
+                agent.workspace = frame.workspace.clone();
+            }
+            // A running session already reports its current title and model, and a header only
+            // describes how its session began.
+            let is_latest = activity.lifecycle == LifecycleState::Exited
+                && at >= activity.updated_at
+                && frame.source.is_some();
+            if let Some(title) = nonempty(frame.data.title.as_deref())
+                && (is_latest || activity.title.is_empty())
+            {
+                activity.title = title.into();
+            }
+            if let Some(model) = nonempty(frame.data.model.as_deref())
+                && (is_latest || activity.model.is_none())
+            {
+                activity.model = Some(model.into());
+            }
+        }
+        if activity.lifecycle == LifecycleState::Exited {
+            activity.updated_at = activity.updated_at.max(at);
+        }
+        self.add_history(agent, frame, seen).agent
+    }
     /// Timers save the in-memory copy, so it needs totals that changed outside an event.
     pub(crate) fn sync_totals(&mut self, agent: &AgentState) {
         if let Some(context) = self.contexts.get_mut(&agent.id) {

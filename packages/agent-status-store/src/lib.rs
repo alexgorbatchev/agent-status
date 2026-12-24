@@ -27,6 +27,8 @@ pub fn open_writer(path: impl AsRef<Path>) -> Result<Connection> {
     db.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
     )?;
+    // More than the statements that run for every event.
+    db.set_prepared_statement_cache_capacity(64);
     schema::migrate(&mut db)?;
     if db.pragma_query_value(None, "auto_vacuum", |row| row.get::<_, i64>(0))? != 2 {
         // Existing files need one rewrite. The temporary copy and WAL can need

@@ -16,18 +16,25 @@ use agent_status_store::read::LIVE_WINDOW_MS;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
+    http::HeaderValue,
     middleware,
     routing::{any, delete, get, patch, post},
 };
 use std::sync::Arc;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
+/// What observers learn about the database when they connect.
+pub struct Database {
+    pub id: HeaderValue,
+    pub retention: Retention,
+}
+
 struct Inner {
     owner: Owner,
     publisher: Arc<Publisher>,
     summaries: Dispatcher,
     token: String,
-    retention: Retention,
+    database: Database,
     local: LocalFocus,
     local_environment: Option<String>,
     focus: Arc<focus::Broker>,
@@ -43,7 +50,7 @@ impl Receiver {
         publisher: Arc<Publisher>,
         summarizer: Arc<Summarizer>,
         token: String,
-        retention: Retention,
+        database: Database,
         herdr: Arc<herdr::Client>,
     ) -> Self {
         Self::with_local_focus(
@@ -51,7 +58,7 @@ impl Receiver {
             publisher,
             summarizer,
             token,
-            retention,
+            database,
             agent_watcher::Config::default(),
             herdr,
         )
@@ -62,7 +69,7 @@ impl Receiver {
         publisher: Arc<Publisher>,
         summarizer: Arc<Summarizer>,
         token: String,
-        retention: Retention,
+        database: Database,
         watcher: agent_watcher::Config,
         herdr: Arc<herdr::Client>,
     ) -> Self {
@@ -72,7 +79,7 @@ impl Receiver {
             publisher,
             summaries,
             token,
-            retention,
+            database,
             local: LocalFocus::new(watcher, herdr),
             local_environment: machine::local_environment_id(),
             focus: Arc::default(),

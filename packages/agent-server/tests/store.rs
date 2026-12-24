@@ -183,6 +183,11 @@ async fn the_live_snapshot_leaves_out_archived_agents() {
             },
             activity: AgentActivity {
                 activity: ActivityState::Idle,
+                current_run: Some(RunInfo {
+                    id: format!("{id}-run"),
+                    ended_at: Some(updated_at),
+                    ..Default::default()
+                }),
                 updated_at,
                 ..Default::default()
             },

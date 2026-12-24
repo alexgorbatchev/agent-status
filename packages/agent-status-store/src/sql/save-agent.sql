@@ -56,6 +56,7 @@ INSERT INTO agents (
 			cost_usd = excluded.cost_usd,
 			subagent_count = excluded.subagent_count,
 			active_subagents = excluded.active_subagents,
+			first_started_at = MIN(first_started_at, excluded.first_started_at),
 			updated_at = excluded.updated_at,
 			is_hidden = excluded.is_hidden,
 			hidden_at = excluded.hidden_at,

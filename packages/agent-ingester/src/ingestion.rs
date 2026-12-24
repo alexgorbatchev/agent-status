@@ -1,6 +1,6 @@
 //! A single SQLite owner: acknowledged telemetry, classifier state, and usage share a commit boundary.
 use crate::{
-    classifier::{self, Classifier, Config, SummaryJob},
+    classifier::{self, Classifier, Config, Outcome, SummaryJob},
     summarizer::SummaryResult,
 };
 use agent_common::{
@@ -30,10 +30,24 @@ pub enum Error {
     Environment,
     #[error("telemetry agent identity is empty or belongs to another environment")]
     Identity,
+    #[error("importing stored sessions needs an ingester in archival mode")]
+    Retention,
     #[error("telemetry sequence must be positive")]
     Sequence,
     #[error("state change contains no supported fields")]
     EmptyState,
+}
+impl Error {
+    /// Whether storing the same frames again could succeed. Data that is refused stays refused.
+    pub(crate) fn is_retryable(&self) -> bool {
+        use rusqlite::ErrorCode::{ConstraintViolation, TooBig, TypeMismatch};
+        let (Self::Store(agent_status_store::Error::Sql(error)) | Self::Sql(error)) = self else {
+            return matches!(self, Self::Store(agent_status_store::Error::Io(_)));
+        };
+        error
+            .sqlite_error_code()
+            .is_some_and(|code| !matches!(code, ConstraintViolation | TooBig | TypeMismatch))
+    }
 }
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -392,6 +406,9 @@ impl Ingestion {
             if frame.seq <= 0 {
                 return Err(Error::Sequence);
             }
+            if frame.is_historical && self.retention == Retention::Observation {
+                return Err(Error::Retention);
+            }
         }
         let mut checkpoints = BTreeMap::new();
         let result = (|| {
@@ -444,7 +461,17 @@ impl Ingestion {
                 }
                 let stored = read::event_source(&tx, &frame)?;
                 let mut role = Role::Owner;
-                let mut is_duplicate = stored.as_ref().is_some_and(|stored| stored.is_duplicate);
+                // The import may store a running session's event first. Live state still needs it.
+                let is_observed_now = !frame.is_historical
+                    && stored.as_ref().is_some_and(|stored| {
+                        stored.is_historical
+                            && frame
+                                .source
+                                .as_ref()
+                                .is_some_and(|source| source.revision == stored.revision)
+                    });
+                let mut is_duplicate =
+                    !is_observed_now && stored.as_ref().is_some_and(|stored| stored.is_duplicate);
                 if let Some(agent) = &mut existing {
                     if agent.environment.id != environment {
                         if agent.session_id != frame.session_id
@@ -455,6 +482,8 @@ impl Ingestion {
                         }
                         role = if is_reopened {
                             Role::Successor
+                        } else if frame.is_historical {
+                            Role::Archive
                         } else {
                             Role::of_copy(
                                 agent,
@@ -490,6 +519,17 @@ impl Ingestion {
                     continue;
                 }
                 let is_new_session = existing.is_none();
+                // An imported session looks ended. The first live event shows that it runs.
+                if role == Role::Owner
+                    && !frame.is_historical
+                    && frame.event_type != "run_exited"
+                    && let Some(agent) = &mut existing
+                    && agent.activity.lifecycle == LifecycleState::Exited
+                    && !read::has_run(&tx, &agent.id)?
+                {
+                    agent.activity.lifecycle = LifecycleState::Running;
+                    agent.activity.current_run = Some(classifier::run(&frame, frame.timestamp));
+                }
                 if let (Some(agent), Some(stored)) = (&mut existing, &stored) {
                     reverse(&tx, agent, stored)?;
                 }
@@ -534,15 +574,30 @@ impl Ingestion {
                     .as_ref()
                     .map(|agent| (agent.activity.usage.clone(), total_cost(&agent.activity)))
                     .unwrap_or_default();
-                // Scans the agent's whole history, so only when restoring its state.
-                let seen = if self.classifier.tracks(&frame.agent_id) {
+                // Scans the agent's whole history, so only when restoring its state. History adds to
+                // it only with a subagent that is new.
+                let adds_history = frame.is_historical || role == Role::Archive;
+                let is_known = |id| read::has_subagent(&tx, &frame.agent_id, id);
+                let seen = if self.classifier.tracks(&frame.agent_id)
+                    || adds_history && frame.inner_subagent().map_or(Ok(true), is_known)?
+                {
                     Vec::new()
                 } else {
                     let mut seen = read::distinct_subagents(&tx, &frame.agent_id)?;
                     seen.retain(|id| *id != frame.session_id);
                     seen
                 };
-                let mut outcome = if role == Role::Archive
+                let mut outcome = if frame.is_historical {
+                    Outcome {
+                        agent: self.classifier.import(
+                            existing,
+                            &frame,
+                            &seen,
+                            read::has_run(&tx, &frame.agent_id)?,
+                        ),
+                        summary: None,
+                    }
+                } else if role == Role::Archive
                     && let Some(agent) = existing
                 {
                     self.classifier.add_history(agent, &frame, &seen)
@@ -552,7 +607,7 @@ impl Ingestion {
                         &frame,
                         &seen,
                         clock,
-                        read::is_repeated_prompt(&tx, &frame)?,
+                        !is_observed_now && read::is_repeated_prompt(&tx, &frame)?,
                     )
                 };
                 let contribution = contribution(&frame, &before, &outcome.agent.activity);
@@ -571,7 +626,10 @@ impl Ingestion {
                     add_linked(&mut work.contribution, &contribution);
                     write::save_linked_session(&tx, &outcome.agent.id, session, work)?;
                 }
-                write::record_event(&tx, &frame, &contribution)?;
+                // A stored session's header describes it and is not one of its records.
+                if !frame.is_historical || frame.source.is_some() {
+                    write::record_event(&tx, &frame, &contribution)?;
+                }
                 if let Some(old) = stored.and_then(|stored| stored.native_session)
                     && frame.data.native_session.as_ref() != Some(&old)
                     && write::drop_unused_link(&tx, &outcome.agent.id, &old)?
@@ -600,11 +658,15 @@ impl Ingestion {
                         }) {
                             write::save_linked_session(&tx, &id, session, &work)?;
                         }
-                        corrected.insert(id);
+                        // Dashboards do not show a thread that was only imported.
+                        if !frame.is_historical || read::has_run(&tx, &id)? {
+                            corrected.insert(id);
+                        }
                     }
                 }
                 if let Some(token) = focus_token
                     && !is_reopened
+                    && !frame.is_historical
                     && grants.len() < focus::MAX_TARGETS
                     && frame.subagent_id.is_none()
                     && let Some(target) = FocusTarget::from_agent(&outcome.agent)
@@ -624,6 +686,10 @@ impl Ingestion {
                     );
                 }
                 batch.up_to = frame.seq;
+                if frame.is_historical {
+                    // Dashboards show live sessions. Imported ones appear when queried.
+                    continue;
+                }
                 if role == Role::Owner && frame.inner_subagent().is_none() {
                     if frame.event_type == "run_started" {
                         write::save_copy(&tx, &frame.agent_id, environment, write::Copy::Unknown)?;
@@ -809,6 +875,13 @@ impl Ingestion {
         let token = write::revoke_ingest_token(&tx, id, now)?;
         tx.commit()?;
         Ok(token)
+    }
+    /// Names this database to observers.
+    pub fn database_id(&mut self) -> Result<String> {
+        let tx = self.db.transaction()?;
+        let id = write::database_id(&tx)?;
+        tx.commit()?;
+        Ok(id)
     }
     /// Expires old history in observation mode; an archive keeps everything.
     pub fn prune(&mut self, now: i64) -> Result<()> {
