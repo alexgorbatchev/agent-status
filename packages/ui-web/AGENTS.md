@@ -13,6 +13,7 @@ Web frontend dashboard for agent-status built with React 19, Tailwind CSS v4, Lu
 - Test E2E: `just test-e2e` (builds the observer, ingester, and server and installs the pinned Chromium first)
 - Check Rust coverage (repo root): `just coverage` (verifies >= 90% line coverage across Rust packages)
 - Lint: `just lint`
+- Glossary: `just glossary [CODE...]` photographs the interface again; `just glossary-check` checks the files offline (needs `ffprobe`)
 - Guidance: `bun run typescript-ai-policy guidance`
 
 ## Local conventions
@@ -39,6 +40,7 @@ Web frontend dashboard for agent-status built with React 19, Tailwind CSS v4, Lu
 - Rate-limiting is rendered with a dedicated `RATE_LIMITED` status badge and callout detailing relative wait duration (e.g. `retry in 45s`, `retry in 2m 1s`) derived from `rateLimitResetAt` or `retryAfterSeconds`.
 - `@playwright/test` is pinned to an exact version, the same one the other workspace Playwright projects use, so they all share one Chromium build in the Playwright cache: CI's `e2e` job runs in `mcr.microsoft.com/playwright:v<that version>-noble`, whose preinstalled browsers must match it. Bump the pin, not a range, and the container follows.
 - Full-stack E2E rig (`e2e/helpers/testStack.ts`): each rig session is backed by a live idle stand-in process named after its harness (`claude`, `pi`, `agy`), started in the session's cwd and killed on `stop()`, so the observer's production liveness checks apply. Never fake PIDs or weaken observer liveness rules for tests. Fixtures and the notify socket use a unique system temporary directory; daemon diagnostics remain under `.state/e2e-logs/`. The observer's harness homes and session directories point at the test directory so it never reads real harness sessions. Stop whole process groups before removing fixtures.
+- `glossary/` holds the visual glossary of the interface. Codes in requests, such as `C10`, refer to its entries in `glossary/site/entries.js`. A change to the interface updates the glossary in the same commit: for a changed part, refresh its media (find the codes by `source` in `glossary/captures.mjs`, then run `just glossary CODE...`) and correct its text; for a new part worth naming, add an entry and a capture; for a removed part, delete its entry, capture and media and add its code to `retired`. Codes are permanent and never reused. Show made-up data only.
 - Enforce strict TypeScript: no `any`, no type assertions (`as Type`), explicit return types on public functions.
 
 ## Local gotchas

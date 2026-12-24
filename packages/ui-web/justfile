@@ -47,3 +47,11 @@ clean:
 
 setup:
     bun install --frozen-lockfile
+
+# Photograph the interface again and replace the glossary media that changed
+glossary *args:
+    node glossary/refresh.mjs {{ args }}
+
+# Check that glossary entries, captures, sources and media agree
+glossary-check:
+    node glossary/refresh.mjs --offline

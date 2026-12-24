@@ -77,6 +77,7 @@ check:
     just store check
     just ui lint
     just ui test
+    just ui glossary-check
 
 # Remove ignored, reinstallable outputs and expired scratch files
 clean:

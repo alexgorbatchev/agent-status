@@ -1,0 +1,7 @@
+# A stack of its own, so that the glossary can be served without the dashboard and its daemons.
+name = "agent-status-glossary"
+
+[services.glossary]
+primary = true
+serve = "site"
+host = "agent-status-glossary"
