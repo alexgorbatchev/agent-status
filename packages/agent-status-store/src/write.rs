@@ -225,11 +225,12 @@ pub fn record_event(
             .transpose()?;
         execute(
             tx,
-            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at,native_session_json,is_historical)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
+            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at,native_session_json,is_historical,was_live)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
             revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,
             observations_json=excluded.observations_json,updated_at=excluded.updated_at,
-            native_session_json=excluded.native_session_json,is_historical=excluded.is_historical",
+            native_session_json=excluded.native_session_json,is_historical=excluded.is_historical,
+            was_live=MAX(was_live,excluded.was_live)",
             params![
                 frame.agent_id,
                 subagent,
@@ -246,11 +247,59 @@ pub fn record_event(
                     .as_ref()
                     .map(serde_json::to_string)
                     .transpose()?,
-                frame.is_historical
+                frame.is_historical,
+                !frame.is_historical
             ],
+        )?;
+    } else if !matches!(frame.event_type.as_str(), "run_started" | "run_exited") {
+        execute(
+            tx,
+            "UPDATE agents SET has_unsourced=1 WHERE id=?",
+            [&frame.agent_id],
         )?;
     }
     Ok(id)
+}
+
+/// Removes events that cannot be recognized when their session is imported. Returns what the
+/// remaining events add to the agent's totals.
+pub fn remove_unsourced(tx: &Transaction<'_>, agent: &str) -> Result<Contribution> {
+    tx.execute(
+        "DELETE FROM telemetry_events WHERE agent_id=?1 AND event_type NOT IN ('run_started','run_exited')
+        AND id NOT IN (SELECT event_id FROM event_sources WHERE agent_id=?1)",
+        [agent],
+    )?;
+    tx.execute(
+        "DELETE FROM usage_observations WHERE agent_id=?1 AND observation_id NOT IN (
+            SELECT value FROM event_sources, json_each(observations_json) WHERE agent_id=?1)",
+        [agent],
+    )?;
+    tx.execute("UPDATE agents SET has_unsourced=0 WHERE id=?", [agent])?;
+    let mut statement = tx.prepare(
+        "SELECT usage_json,cost_usd FROM event_sources s WHERE agent_id=?1 AND NOT EXISTS(
+            SELECT 1 FROM linked_sessions l WHERE l.agent_id=?1 AND NOT l.is_counted
+            AND l.harness=json_extract(s.native_session_json,'$.harness')
+            AND l.session_id=json_extract(s.native_session_json,'$.sessionId'))",
+    )?;
+    let mut rows = statement.query([agent])?;
+    let mut usage = TokenUsage::default();
+    let mut cost = 0.0;
+    while let Some(row) = rows.next()? {
+        if let Some(added) = row.get::<_, Option<String>>(0)? {
+            let added: TokenUsage = serde_json::from_str(&added)?;
+            usage.input = usage.input.saturating_add(added.input);
+            usage.output = usage.output.saturating_add(added.output);
+            usage.cache_read = usage.cache_read.saturating_add(added.cache_read);
+            usage.cache_write = usage.cache_write.saturating_add(added.cache_write);
+            usage.reasoning = usage.reasoning.saturating_add(added.reasoning);
+            usage.total = usage.total.saturating_add(added.total);
+        }
+        cost += row.get::<_, f64>(1)?;
+    }
+    Ok(Contribution {
+        usage: Some(usage),
+        cost,
+    })
 }
 
 pub fn save_agent(tx: &Transaction<'_>, agent: &AgentState) -> Result<()> {

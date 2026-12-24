@@ -114,6 +114,14 @@ fn import(ingest: &mut Ingestion, frames: Vec<TelemetryFrame>) {
     assert!(batch.summaries.is_empty());
 }
 
+/// Imports into a session that dashboards show, which then need its new totals.
+fn import_live(ingest: &mut Ingestion, frames: Vec<TelemetryFrame>) {
+    let batch = send(ingest, frames.into_iter().map(stored).collect());
+    assert_eq!(batch.updates.len(), 1);
+    assert_eq!(batch.updates[0], agent(ingest, AGENT));
+    assert!(batch.events.is_empty() && batch.summaries.is_empty());
+}
+
 fn agent(ingest: &Ingestion, id: &str) -> AgentState {
     read::agent(ingest.connection(), id, START).unwrap()
 }
@@ -244,7 +252,7 @@ fn importing_the_start_of_a_running_session_leaves_its_live_state() {
     let mut ingest = ingester();
     send(&mut ingest, session().split_off(5));
     let before = agent(&ingest, AGENT);
-    import(&mut ingest, session());
+    import_live(&mut ingest, session());
     let after = agent(&ingest, AGENT);
     assert_eq!(after.activity.usage.input, 20);
     assert_eq!(after.activity.first_started_at, START + 100);
@@ -256,7 +264,11 @@ fn importing_the_start_of_a_running_session_leaves_its_live_state() {
     // Timers continue from memory and keep the imported totals.
     let batch = ingest.tick(START + 31 * 60 * 1000).unwrap();
     assert_eq!(batch.updates.len(), 1);
-    assert_eq!(batch.updates[0].activity.usage.input, 20);
+    let activity = &batch.updates[0].activity;
+    assert_eq!(activity.usage.input, 20);
+    assert_eq!(activity.title, "First");
+    assert_eq!(activity.model.as_deref(), Some("local"));
+    assert_eq!(activity.first_started_at, START + 100);
 }
 
 #[test]
@@ -321,7 +333,7 @@ fn the_session_and_not_its_subagent_decides_where_it_ran() {
         &mut ingest,
         vec![place(live("turn_start", "7", 670), "worktree")],
     );
-    import(
+    import_live(
         &mut ingest,
         vec![place(live("turn_start", "8", 680), "project")],
     );
@@ -371,4 +383,73 @@ fn a_database_keeps_its_identity_and_another_one_has_its_own() {
     assert_eq!(first.len(), 32);
     assert_eq!(id("first.db"), first);
     assert_ne!(id("second.db"), first);
+}
+
+#[test]
+fn events_stored_without_a_source_are_replaced_by_their_imported_session() {
+    let mut whole = ingester();
+    import(&mut whole, session());
+    let unsourced = |frame: TelemetryFrame| TelemetryFrame {
+        source: None,
+        ..frame
+    };
+    let mut ingest = ingester();
+    send(&mut ingest, session().into_iter().map(unsourced).collect());
+    assert_eq!(agent(&ingest, AGENT).activity.usage.input, 20);
+    // Retention deletes events and keeps totals.
+    ingest
+        .connection()
+        .execute(
+            "DELETE FROM telemetry_events WHERE timestamp<?",
+            [START + 250],
+        )
+        .unwrap();
+
+    // Another machine's copy might be incomplete, so it neither replaces nor repeats them.
+    let mut copy = stored(live("turn_end", "2", 200));
+    copy.seq = 1;
+    copy.env_id = "other".into();
+    copy.environment.id = "other".into();
+    copy.agent_id = format!("other:codex:{SESSION}");
+    ingest.process_frames("other", &[copy], START).unwrap();
+    assert_eq!(agent(&ingest, AGENT).activity.usage.input, 20);
+
+    import_live(&mut ingest, session());
+    for _ in 0..2 {
+        let imported = agent(&ingest, AGENT);
+        assert_eq!(imported.activity.usage, agent(&whole, AGENT).activity.usage);
+        assert_eq!(imported.activity.cost, agent(&whole, AGENT).activity.cost);
+        assert_eq!(events(&ingest).len(), 6);
+        import(&mut ingest, session());
+    }
+}
+
+/// An editable record, as OpenCode sends them.
+fn revised(event: &str, id: &str, at: i64, revision: &str) -> TelemetryFrame {
+    let mut frame = live(event, id, at);
+    frame.source.as_mut().unwrap().revision = Some(revision.into());
+    frame
+}
+
+#[test]
+fn an_import_between_two_live_revisions_of_a_prompt_leaves_its_turn_finished() {
+    let mut ingest = ingester();
+    let turn = vec![
+        revised("turn_start", "1", 100, "r1"),
+        live("turn_end", "2", 200),
+    ];
+    send(&mut ingest, turn);
+    ingest.tick(START + 60_000).unwrap();
+    assert_eq!(agent(&ingest, AGENT).activity.activity, ActivityState::Idle);
+    import_live(&mut ingest, vec![revised("turn_start", "1", 100, "r2")]);
+    send(&mut ingest, vec![revised("turn_start", "1", 100, "r2")]);
+    assert_eq!(agent(&ingest, AGENT).activity.activity, ActivityState::Idle);
+}
+
+#[test]
+fn a_prompt_that_was_only_imported_starts_its_turn_even_in_a_new_revision() {
+    let mut ingest = ingester();
+    import(&mut ingest, vec![revised("turn_start", "1", 100, "r1")]);
+    send(&mut ingest, vec![revised("turn_start", "1", 100, "r2")]);
+    assert_eq!(agent(&ingest, AGENT).activity.activity, ActivityState::Busy);
 }

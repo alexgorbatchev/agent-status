@@ -898,3 +898,57 @@ fn linked_work_is_found_from_either_side_and_deleted_with_its_agent() {
         .unwrap();
     assert_eq!(rows, 0);
 }
+
+#[test]
+fn removing_events_without_a_source_leaves_what_the_other_events_add() {
+    let mut db = open_writer(":memory:").unwrap();
+    let agent = fixture();
+    let native = NativeSession {
+        harness: serde_json::from_value(serde_json::json!("codex")).unwrap(),
+        session_id: "native".into(),
+    };
+    let event = |id: &str, kind: &str, link: Option<&NativeSession>| {
+        let mut frame = TelemetryFrame {
+            agent_id: agent.id.clone(),
+            session_id: agent.session_id.clone(),
+            harness: agent.harness.clone(),
+            event_type: kind.into(),
+            timestamp: 1,
+            source: (!id.is_empty()).then(|| EventSource {
+                id: id.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        frame.data.native_session = link.cloned();
+        frame
+    };
+    let added = |amount: i64| write::Contribution {
+        usage: Some(TokenUsage {
+            input: amount,
+            output: amount,
+            total: 2 * amount,
+            ..Default::default()
+        }),
+        cost: amount as f64,
+    };
+    let tx = db.transaction().unwrap();
+    write::save_agent(&tx, &agent).unwrap();
+    write::record_event(&tx, &event("", "run_started", None), &added(0)).unwrap();
+    write::record_event(&tx, &event("1", "turn_end", None), &added(3)).unwrap();
+    write::record_event(&tx, &event("2", "turn_start", None), &Default::default()).unwrap();
+    assert!(!read::has_unsourced(&tx, &agent.id).unwrap());
+    // The native session counts this one.
+    write::record_event(&tx, &event("3", "usage", Some(&native)), &added(50)).unwrap();
+    let work = read::LinkedWork::default();
+    write::save_linked_session(&tx, &agent.id, &native, &work).unwrap();
+    write::record_event(&tx, &event("", "turn_end", None), &added(100)).unwrap();
+    assert!(read::has_unsourced(&tx, &agent.id).unwrap());
+    assert!(!read::has_unsourced(&tx, "missing").unwrap());
+
+    assert_eq!(write::remove_unsourced(&tx, &agent.id).unwrap(), added(3));
+    assert!(!read::has_unsourced(&tx, &agent.id).unwrap());
+    let left = read::events(&tx, &agent.id, 10, 0, None, 1).unwrap();
+    let kinds: Vec<_> = left.iter().map(|event| event.event_type.as_str()).collect();
+    assert_eq!(kinds, ["usage", "turn_start", "turn_end", "run_started"]);
+}

@@ -6,13 +6,14 @@ use crate::{
 use agent_common::types::{
     EnvironmentInfo, EventSource, HarnessType, ProjectInfo, TelemetryFrame, WorkspaceInfo,
 };
-use agent_parser::{DiscoverOptions, Discovery, SessionSource};
+use agent_parser::{DiscoverOptions, Discovery, Harness, SessionSource};
 use agent_watcher::archive::{self, StoredEvent};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    fs, io,
+    fs,
+    io::{self, BufRead, BufReader, BufWriter, Seek, Write},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -310,13 +311,20 @@ impl Reader {
                 read.skipped += 1;
                 continue;
             }
-            let mut session = Session::new(self, source);
+            let mut session = match Session::new(self, source) {
+                Ok(session) => session,
+                Err(error) => {
+                    tracing::error!(action = "backfill_failed", %error);
+                    return read;
+                }
+            };
             let result = archive::read(
                 source,
                 now(),
                 |event| session.add(event),
                 |_| read.unreadable += 1,
             );
+            let spooled = session.send_spooled();
             session.flush();
             read.oversized += session.oversized;
             if session.is_stopped
@@ -326,7 +334,7 @@ impl Reader {
                         modified_at: source.modified_at,
                         harness: source.harness.into(),
                         session_id: session.session_id,
-                        is_read: result.is_ok(),
+                        is_read: result.is_ok() && spooled.is_ok(),
                         events: session.events,
                         batches: session.batches,
                     })
@@ -347,6 +355,10 @@ struct Session<'a> {
     subagent_id: Option<String>,
     header: Option<StoredEvent>,
     place: Option<(ProjectInfo, WorkspaceInfo)>,
+    /// Holds a session from a database that its application is using. Waiting for the ingester
+    /// while reading it would keep a transaction open, and the database's log could not shrink.
+    spool: Option<BufWriter<fs::File>>,
+    spool_failed: bool,
     pending: Vec<TelemetryFrame>,
     pending_bytes: usize,
     batches: Vec<oneshot::Receiver<bool>>,
@@ -356,22 +368,28 @@ struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn new(reader: &'a Reader, source: &'a SessionSource) -> Self {
+    fn new(reader: &'a Reader, source: &'a SessionSource) -> io::Result<Self> {
         let (session_id, subagent_id) = archive::identity(source);
-        Self {
+        let is_database = matches!(source.harness, Harness::T3Code | Harness::Grokbot);
+        Ok(Self {
             reader,
             source,
             session_id,
             subagent_id,
             header: None,
             place: None,
+            spool: is_database
+                .then(tempfile::tempfile)
+                .transpose()?
+                .map(BufWriter::new),
+            spool_failed: false,
             pending: Vec::new(),
             pending_bytes: 0,
             batches: Vec::new(),
             events: 0,
             oversized: 0,
             is_stopped: false,
-        }
+        })
     }
 
     /// Returns whether to continue reading.
@@ -400,6 +418,37 @@ impl<'a> Session<'a> {
 
     fn push(&mut self, event: StoredEvent) {
         let frame = self.frame(event);
+        match &mut self.spool {
+            Some(spool) => {
+                if serde_json::to_writer(&mut *spool, &frame).is_err()
+                    || spool.write_all(b"\n").is_err()
+                {
+                    self.spool_failed = true;
+                }
+            }
+            None => self.queue(frame),
+        }
+    }
+
+    fn send_spooled(&mut self) -> io::Result<()> {
+        let Some(spool) = self.spool.take() else {
+            return Ok(());
+        };
+        if self.spool_failed {
+            return Err(io::Error::other("spooling a session failed"));
+        }
+        let mut file = spool.into_inner().map_err(|error| error.into_error())?;
+        file.rewind()?;
+        let mut reader = BufReader::new(file);
+        let mut line = Vec::new();
+        while !self.is_stopped && reader.read_until(b'\n', &mut line)? > 0 {
+            self.queue(serde_json::from_slice(&line)?);
+            line.clear();
+        }
+        Ok(())
+    }
+
+    fn queue(&mut self, frame: TelemetryFrame) {
         let bytes = serialized_length(&frame);
         if bytes > MAX_FRAME_BYTES {
             self.oversized += 1;

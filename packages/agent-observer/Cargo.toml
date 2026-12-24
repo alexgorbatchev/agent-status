@@ -9,6 +9,7 @@ description = "Local agent telemetry observer, workspace resolver, and acknowled
 agent-common = { path = "../agent-common", features = ["local-focus"] }
 agent-parser = { git = "https://github.com/alexgorbatchev/agent-parser.git", rev = "4f96e9c5316e5c8b17610f5bdc48ffb937c9a48c" }
 agent-watcher = { git = "https://github.com/alexgorbatchev/agent-watcher.git", rev = "2ef2cc75f45d51382664564bad6ba9b094553f0e" }
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -37,6 +38,5 @@ go-duration = "0.2.0"
 [dev-dependencies]
 agent-ingester = { path = "../agent-ingester" }
 agent-status-store = { path = "../agent-status-store" }
-tempfile = "3"
 rusqlite = { version = "0.39", features = ["bundled"] }
 zstd = "0.13"

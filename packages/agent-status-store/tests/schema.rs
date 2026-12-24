@@ -422,3 +422,52 @@ fn version_seventeen_removes_child_sessions_from_their_own_subagents() {
     assert_eq!(count("quiet"), (0, true));
     assert_eq!(count("parent"), (1, false));
 }
+
+#[test]
+fn version_nineteen_marks_agents_whose_history_has_no_source() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.pragma_update(None, "foreign_keys", true).unwrap();
+    migrate(&mut db).unwrap();
+    db.execute_batch(
+        r#"ALTER TABLE agents DROP COLUMN has_unsourced;
+        ALTER TABLE event_sources DROP COLUMN is_historical;
+        ALTER TABLE event_sources DROP COLUMN was_live;
+        PRAGMA user_version=18;
+        INSERT INTO environments VALUES('env','Local','host','linux','user',0,1000);"#,
+    )
+    .unwrap();
+    for (id, total) in [("totals", 10), ("events", 0), ("sourced", 5), ("empty", 0)] {
+        db.execute(
+            "INSERT INTO agents(id,session_id,environment_id,harness,project_id,project_name,canonical_root,branch,cwd,first_started_at,updated_at,activity,tokens_total)
+            VALUES(?1,?1,'env','pi','p','p','/','main','/',1,1,'IDLE',?2)",
+            rusqlite::params![id, total],
+        )
+        .unwrap();
+        for (event, stored) in [
+            ("run_started", true),
+            ("turn_end", id == "events" || id == "sourced"),
+        ] {
+            if stored {
+                db.execute(
+                    "INSERT INTO telemetry_events(agent_id,event_type,timestamp,data_json) VALUES(?,?,1,'{}')",
+                    [id, event],
+                )
+                .unwrap();
+            }
+        }
+    }
+    db.execute(
+        r#"INSERT INTO event_sources(agent_id,subagent_id,source_id,event_id,usage_json) VALUES('sourced','','1',?,'{"total":5}')"#,
+        [db.query_row("SELECT id FROM telemetry_events WHERE agent_id='sourced' AND event_type='turn_end'", [], |row| row.get::<_, i64>(0)).unwrap()],
+    )
+    .unwrap();
+    migrate(&mut db).unwrap();
+    let marked: Vec<String> = db
+        .prepare("SELECT id FROM agents WHERE has_unsourced ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(marked, ["events", "totals"]);
+}

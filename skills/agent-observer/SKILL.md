@@ -108,7 +108,11 @@ live views, raise attention, or request summaries. A session that is running sta
 
 Progress is saved per database in XDG_CACHE_HOME/agent-status/observer-backfill.json. A restart, an
 ingester outage or a lost connection resumes the import, and later starts read only sessions that
-changed. Deleting the file is safe: everything is read again and nothing is stored twice.
+changed. Deleting the file is safe: everything is read again and nothing is stored twice. Delete it after
+restoring the ingester's database from a backup, which lacks sessions the file lists as done.
+
+Events stored before the ingester recorded event sources cannot be matched. Importing their session
+replaces them and their totals.
 
 `backfill_finished` reports sessions `imported`, `empty` and `failed`; `backfill_read` reports those
 `skipped` as unchanged, `unreadable_records` and `oversized_records` (over 64 MiB, which no ingester

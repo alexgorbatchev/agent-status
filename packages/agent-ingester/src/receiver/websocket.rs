@@ -139,6 +139,7 @@ impl Receiver {
                         Err(_) => Some(IngesterMessage {
                             kind: "error".into(),
                             code: "malformed".into(),
+                            rejected: last_sequence(&text),
                             message: "invalid json payload".into(),
                             ..Default::default()
                         }),
@@ -362,6 +363,25 @@ fn decode(text: &str) -> Result<ObserverMessage, serde_json::Error> {
         }
     }
     serde_json::from_str(text)
+}
+
+/// The last sequence of frames that could not be decoded. Values are skipped without a depth limit,
+/// so this works for data that is nested too deeply.
+fn last_sequence(text: &str) -> i64 {
+    #[derive(Deserialize)]
+    struct Frame {
+        #[serde(default)]
+        seq: i64,
+    }
+    #[derive(Deserialize)]
+    struct Frames {
+        #[serde(default)]
+        frames: Vec<Frame>,
+    }
+    serde_json::from_str::<Frames>(text)
+        .ok()
+        .and_then(|message| message.frames.last().map(|frame| frame.seq.max(0)))
+        .unwrap_or(0)
 }
 
 fn is_retryable(error: &owner::Error) -> bool {

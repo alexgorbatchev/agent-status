@@ -305,6 +305,16 @@ pub fn projects(db: &Connection, now: i64) -> Result<Vec<ProjectGroup>> {
     Ok(groups)
 }
 
+/// Whether some of an agent's events or totals have no known source, so a resent copy of them
+/// cannot be recognized.
+pub fn has_unsourced(db: &Connection, agent: &str) -> Result<bool> {
+    Ok(db
+        .prepare_cached("SELECT has_unsourced FROM agents WHERE id=?")?
+        .query_row([agent], |row| row.get(0))
+        .optional()?
+        .unwrap_or(false))
+}
+
 /// Whether an event of this subagent is stored.
 pub fn has_subagent(db: &Connection, agent: &str, subagent: &str) -> Result<bool> {
     Ok(db
@@ -447,8 +457,10 @@ pub fn shared_session(db: &Connection, frame: &TelemetryFrame) -> Result<Option<
 pub struct StoredSource {
     /// The frame's revision was already applied, or another copy supplied a newer one.
     pub is_duplicate: bool,
-    /// Its event was imported and has not been observed live, so live state does not reflect it.
+    /// The stored revision was imported, so live state may not reflect it.
     pub is_historical: bool,
+    /// Live observation has reported some revision.
+    pub was_live: bool,
     pub revision: Option<String>,
     pub updated_at: Option<i64>,
     pub event_id: i64,
@@ -468,7 +480,7 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
             revision IS ?4 OR EXISTS(SELECT 1 FROM superseded_revisions r WHERE r.agent_id=?1
                 AND r.subagent_id=?2 AND r.source_id=?3 AND r.revision=?4)
                 OR COALESCE(updated_at>?5,0),
-            updated_at,native_session_json,is_historical
+            updated_at,native_session_json,is_historical,was_live
             FROM event_sources WHERE agent_id=?1 AND subagent_id=?2 AND source_id=?3",
         )?
         .query_row(
@@ -490,6 +502,7 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
                     row.get(6)?,
                     row.get::<_, Option<String>>(7)?,
                     row.get(8)?,
+                    row.get(9)?,
                 ))
             },
         )
@@ -505,10 +518,12 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
             updated_at,
             native_session,
             is_historical,
+            was_live,
         )| {
             Ok(StoredSource {
                 is_duplicate,
                 is_historical,
+                was_live,
                 updated_at,
                 native_session: native_session
                     .map(|session| serde_json::from_str(&session))

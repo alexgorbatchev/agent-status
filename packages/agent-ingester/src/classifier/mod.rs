@@ -380,7 +380,13 @@ impl Classifier {
         if activity.lifecycle == LifecycleState::Exited {
             activity.updated_at = activity.updated_at.max(at);
         }
-        self.add_history(agent, frame, seen).agent
+        let agent = self.add_history(agent, frame, seen).agent;
+        if let Some(context) = self.contexts.get_mut(&agent.id) {
+            context.root.title = agent.activity.title.clone();
+            context.root.model = agent.activity.model.clone();
+            context.root.first_started_at = agent.activity.first_started_at;
+        }
+        agent
     }
     /// Timers save the in-memory copy, so it needs totals that changed outside an event.
     pub(crate) fn sync_totals(&mut self, agent: &AgentState) {

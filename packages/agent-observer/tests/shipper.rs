@@ -345,6 +345,14 @@ type Socket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
 /// Accepts a connection as an ingester that keeps an archive in `database`, or keeps none.
 #[allow(clippy::result_large_err)]
 async fn accept(listener: &TcpListener, database: Option<&'static str>) -> Socket {
+    accept_hello(listener, database).await.0
+}
+
+#[allow(clippy::result_large_err)]
+async fn accept_hello(
+    listener: &TcpListener,
+    database: Option<&'static str>,
+) -> (Socket, ObserverMessage) {
     let (socket, _) = listener.accept().await.unwrap();
     let mut socket = tokio_tungstenite::accept_hdr_async(
         socket,
@@ -364,8 +372,9 @@ async fn accept(listener: &TcpListener, database: Option<&'static str>) -> Socke
     )
     .await
     .unwrap();
-    assert_eq!(next(&mut socket).await.kind, "hello");
-    socket
+    let hello = next(&mut socket).await;
+    assert_eq!(hello.kind, "hello");
+    (socket, hello)
 }
 
 /// The next message other than a heartbeat after the first hello.
@@ -500,6 +509,33 @@ async fn an_acknowledgement_beyond_everything_sent_reconnects() {
         reply(&mut socket, r#"{"type":"ack","upTo":2}"#).await;
     }
     assert_eq!(shipper.unacked_count(), 1);
+    cancel.cancel();
+    runner.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn another_database_forgets_the_frames_an_earlier_observer_numbered() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cfg = config(format!("ws://{}/ws/ingest", listener.local_addr().unwrap()));
+    let shipper = Arc::new(Shipper::new(cfg).unwrap());
+    let cancel = CancellationToken::new();
+    shipper.enqueue(&cancel, frame(), None).await.unwrap();
+    let runner = tokio::spawn({
+        let (shipper, cancel) = (shipper.clone(), cancel.clone());
+        async move { shipper.run(&cancel).await }
+    });
+    let mut socket = accept(&listener, Some("first")).await;
+    next(&mut socket).await;
+    reply(&mut socket, r#"{"type":"ack","upTo":1}"#).await;
+    while shipper.unacked_count() > 0 {
+        tokio::task::yield_now().await;
+    }
+    drop(socket);
+    let (socket, hello) = accept_hello(&listener, Some("first")).await;
+    assert_eq!(hello.since, 1);
+    drop(socket);
+    let (_socket, hello) = accept_hello(&listener, Some("second")).await;
+    assert_eq!(hello.since, 0, "the ingester resets its cursor");
     cancel.cancel();
     runner.await.unwrap().unwrap();
 }

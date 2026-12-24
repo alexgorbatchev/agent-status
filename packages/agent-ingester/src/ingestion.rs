@@ -418,7 +418,7 @@ impl Ingestion {
                 ..Default::default()
             };
             let mut grants = BTreeMap::new();
-            // Agents whose totals changed because a native session arrived.
+            // Agents whose totals changed without an event of their own to publish.
             let mut corrected = BTreeSet::new();
             // The flag marks a process another environment opened earlier and still has open.
             let mut queue: VecDeque<_> =
@@ -504,7 +504,27 @@ impl Ingestion {
                         agent.source_environments.sort();
                     }
                 }
-                if role == Role::Ignored && frame.inner_subagent().is_none() {
+                // Events from before sources were recorded cannot be matched with the import, which
+                // has the whole session. Another machine's copy might not.
+                if frame.is_historical
+                    && frame.source.is_some()
+                    && let Some(agent) = &mut existing
+                    && read::has_unsourced(&tx, &agent.id)?
+                {
+                    if agent.environment.id == environment {
+                        let kept = write::remove_unsourced(&tx, &agent.id)?;
+                        agent.activity.usage = kept.usage.unwrap_or_default();
+                        if let Some(cost) = &mut agent.activity.cost {
+                            cost.total = kept.cost;
+                        }
+                        self.classifier.sync_totals(agent);
+                        write::save_agent(&tx, agent)?;
+                    } else {
+                        role = Role::Ignored;
+                    }
+                }
+                if role == Role::Ignored && !frame.is_historical && frame.inner_subagent().is_none()
+                {
                     let copy = if frame.event_type == "run_started" {
                         write::Copy::Open(&frame)
                     } else {
@@ -587,14 +607,10 @@ impl Ingestion {
                     seen.retain(|id| *id != frame.session_id);
                     seen
                 };
+                let was_live = frame.is_historical && read::has_run(&tx, &frame.agent_id)?;
                 let mut outcome = if frame.is_historical {
                     Outcome {
-                        agent: self.classifier.import(
-                            existing,
-                            &frame,
-                            &seen,
-                            read::has_run(&tx, &frame.agent_id)?,
-                        ),
+                        agent: self.classifier.import(existing, &frame, &seen, was_live),
                         summary: None,
                     }
                 } else if role == Role::Archive
@@ -607,7 +623,11 @@ impl Ingestion {
                         &frame,
                         &seen,
                         clock,
-                        !is_observed_now && read::is_repeated_prompt(&tx, &frame)?,
+                        match &stored {
+                            // Live state never saw a prompt that was only imported.
+                            Some(stored) if !stored.was_live => false,
+                            _ => read::is_repeated_prompt(&tx, &frame)?,
+                        },
                     )
                 };
                 let contribution = contribution(&frame, &before, &outcome.agent.activity);
@@ -688,6 +708,9 @@ impl Ingestion {
                 batch.up_to = frame.seq;
                 if frame.is_historical {
                     // Dashboards show live sessions. Imported ones appear when queried.
+                    if was_live && frame.source.is_some() {
+                        corrected.insert(outcome.agent.id);
+                    }
                     continue;
                 }
                 if role == Role::Owner && frame.inner_subagent().is_none() {

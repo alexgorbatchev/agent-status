@@ -376,11 +376,17 @@ async fn the_daemon_imports_a_session_of_every_format_and_skips_it_the_next_time
 /// An in-process observer that sees no processes unless told, and finds Pi sessions below `home`.
 struct Observer {
     cancel: CancellationToken,
+    /// A failed test must not wait for an import that nobody stops.
+    _guard: tokio_util::sync::DropGuard,
     task: JoinHandle<Result<(), runtime::Error>>,
 }
 
 impl Observer {
     fn start(root: &Path, ingester: &Ingester, processes: Vec<ProcessMeta>) -> Self {
+        Self::start_with(root, &ingester.url(), processes, Harness::Pi)
+    }
+
+    fn start_with(root: &Path, url: &str, processes: Vec<ProcessMeta>, harness: Harness) -> Self {
         let home = root.join("home");
         let watcher = agent_watcher::Config {
             harnesses: vec![agent_watcher::Harness::Pi],
@@ -395,7 +401,7 @@ impl Observer {
             ..Default::default()
         };
         let mut config = shipper::Config::new(
-            ingester.url().parse().unwrap(),
+            url.parse().unwrap(),
             EnvironmentInfo {
                 id: "env".into(),
                 platform: "linux".into(),
@@ -410,7 +416,7 @@ impl Observer {
                 agent_parser::discover_archive(
                     &DiscoverOptions {
                         home: home.clone(),
-                        harnesses: vec![Harness::Pi],
+                        harnesses: vec![harness],
                     },
                     is_cancelled,
                 )
@@ -420,6 +426,7 @@ impl Observer {
         let cancel = CancellationToken::new();
         let stop = cancel.clone();
         Self {
+            _guard: cancel.clone().drop_guard(),
             cancel,
             task: tokio::spawn(
                 async move { runtime::run(&stop, watcher, config, Some(options)).await },
@@ -599,4 +606,56 @@ async fn the_daemon_says_why_it_does_not_import_into_an_observing_ingester() {
     assert!(log.contains("observer_shutting_down"), "{log}");
     assert_eq!(ingester.events(), 0);
     ingester.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waiting_for_the_ingester_does_not_hold_the_database_of_a_running_application() {
+    let (_dir, root) = root();
+    let home = root.join("home");
+    every_format(&home);
+    let app = Connection::open(home.join(".t3/userdata/statev2.sqlite")).unwrap();
+    app.execute_batch(
+        r#"PRAGMA journal_mode=WAL;
+        WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i+1 FROM n WHERE i<1000)
+        INSERT INTO orchestration_v2_projection_turn_items SELECT 'i'||i,'t3','run',i,
+        json_object('id','i'||i,'type','reasoning','text','thought '||i,'startedAt','2026-01-01T00:00:00Z','updatedAt','2026-01-01T00:00:01Z') FROM n;"#,
+    )
+    .unwrap();
+    // An ingester that accepts the import and then stops answering.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/ws/ingest", listener.local_addr().unwrap());
+    let observer = Observer::start_with(&root, &url, vec![], Harness::T3Code);
+    let (stream, _) = listener.accept().await.unwrap();
+    #[allow(clippy::result_large_err)]
+    let mut socket = tokio_tungstenite::accept_hdr_async(
+        stream,
+        |_: &tokio_tungstenite::tungstenite::handshake::server::Request,
+         mut response: tokio_tungstenite::tungstenite::handshake::server::Response| {
+            let headers = response.headers_mut();
+            headers.insert(Retention::HEADER, "archival".parse().unwrap());
+            headers.insert(Retention::DATABASE_HEADER, "database".parse().unwrap());
+            Ok(response)
+        },
+    )
+    .await
+    .unwrap();
+    let mut batches = 0;
+    while batches < 4 {
+        let message = futures_util::StreamExt::next(&mut socket)
+            .await
+            .unwrap()
+            .unwrap();
+        batches += usize::from(
+            message
+                .to_text()
+                .is_ok_and(|text| text.contains("isHistorical")),
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    app.execute_batch("CREATE TABLE later(value)").unwrap();
+    let is_busy: bool = app
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+        .unwrap();
+    assert!(!is_busy, "the application can shrink its log");
+    observer.stop().await;
 }

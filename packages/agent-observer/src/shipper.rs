@@ -46,9 +46,13 @@ pub enum Archive {
     Open(String),
 }
 
+fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|value| value.to_str().ok())
+}
+
 impl Archive {
     fn from_headers(headers: &HeaderMap) -> Self {
-        let value = |name| headers.get(name).and_then(|value| value.to_str().ok());
+        let value = |name| header(headers, name);
         match (
             value(Retention::HEADER).map(str::parse),
             value(Retention::DATABASE_HEADER),
@@ -135,6 +139,8 @@ struct State {
     last_acknowledged: i64,
     /// Over all connections: the ingester can acknowledge what an earlier one delivered.
     last_sent: i64,
+    /// The database behind the last connection, if the ingester named it.
+    database: Option<String>,
     pending: BTreeMap<i64, Pending>,
 }
 
@@ -287,9 +293,18 @@ impl Shipper {
         Ok(result)
     }
 
-    /// Drops history meant for another database, or for one that would now delete it.
-    fn set_archive(&self, archive: Archive) {
+    /// Prepares for the database behind a new connection. Drops history meant for another one, or
+    /// for one that would now delete it.
+    fn connected(&self, headers: &HeaderMap) {
+        let archive = Archive::from_headers(headers);
+        let database = header(headers, Retention::DATABASE_HEADER).map(str::to_owned);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.database != database {
+            // Its cursor for this machine is from an earlier observer, which numbered other frames.
+            // Reporting no acknowledged frame resets it.
+            state.database = database;
+            state.last_acknowledged = 0;
+        }
         if *self.archive.borrow() != archive {
             state.pending.retain(|_, item| item.stored.is_none());
             self.archive.send_replace(archive);
@@ -373,7 +388,7 @@ impl Shipper {
             _ = self.stop.cancelled() => return Err(Error::Stopped),
             result = connect_async(request) => result?,
         };
-        self.set_archive(Archive::from_headers(response.headers()));
+        self.connected(response.headers());
         self.send(cancel, &mut socket, self.hello(false)?).await?;
         tracing::info!(action = "ingester_connected");
         let mut heartbeat = interval_at(

@@ -1384,3 +1384,16 @@ async fn frames_that_a_busy_database_could_not_store_are_never_acknowledged_by_l
     assert_eq!(message(&mut socket).await["upTo"], 2);
     fixture.shutdown().await;
 }
+
+#[tokio::test]
+async fn frames_that_cannot_be_decoded_are_named_so_that_the_observer_can_report_them() {
+    let fixture = Fixture::new(Config::default()).await;
+    let mut socket = fixture.socket().await;
+    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+    let text = format!(r#"{{"type":"frames","frames":[{{"seq":6}},{{"seq":7,"data":{deep}}}]}}"#);
+    socket.send(Message::Text(text.into())).await.unwrap();
+    let refused = message(&mut socket).await;
+    assert_eq!(refused["code"], "malformed");
+    assert_eq!(refused["rejected"], 7);
+    fixture.shutdown().await;
+}
