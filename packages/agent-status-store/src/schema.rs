@@ -120,10 +120,7 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
                 add_columns(
                     &tx,
                     "event_sources",
-                    &[
-                        ("is_historical", "INTEGER NOT NULL DEFAULT 0"),
-                        ("was_live", "INTEGER NOT NULL DEFAULT 1"),
-                    ],
+                    &[("was_live", "INTEGER NOT NULL DEFAULT 1")],
                 )?;
                 add_columns(
                     &tx,

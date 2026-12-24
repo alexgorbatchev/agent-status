@@ -431,7 +431,6 @@ fn version_nineteen_marks_agents_whose_history_has_no_source() {
     db.execute_batch(
         r#"ALTER TABLE agents DROP COLUMN has_unsourced;
         ALTER TABLE agents DROP COLUMN unsourced_until;
-        ALTER TABLE event_sources DROP COLUMN is_historical;
         ALTER TABLE event_sources DROP COLUMN was_live;
         PRAGMA user_version=18;
         INSERT INTO environments VALUES('env','Local','host','linux','user',0,1000);"#,

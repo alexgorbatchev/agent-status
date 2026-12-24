@@ -466,7 +466,7 @@ impl Ingestion {
                 // The import may store a running session's event first. Live state still needs it.
                 let is_observed_now = !frame.is_historical
                     && stored.as_ref().is_some_and(|stored| {
-                        stored.is_historical
+                        !stored.was_live
                             && frame
                                 .source
                                 .as_ref()

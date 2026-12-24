@@ -382,6 +382,17 @@ fn a_database_keeps_its_identity_and_another_one_has_its_own() {
     let first = id("first.db");
     assert_eq!(first.len(), 32);
     assert_eq!(id("first.db"), first);
+    // Observation deletes what was imported, so observers have to import it again.
+    let mut ingest = Ingestion::open(dir.path().join("first.db"), Config::default()).unwrap();
+    let mut id_in = |mode| {
+        ingest.configure_retention(Some(mode)).unwrap();
+        ingest.database_id().unwrap()
+    };
+    assert_eq!(id_in(Retention::Archival), first);
+    let observed = id_in(Retention::Observation);
+    assert_ne!(observed, first);
+    assert_eq!(id_in(Retention::Observation), observed);
+    assert_eq!(id_in(Retention::Archival), observed);
     assert_ne!(id("second.db"), first);
 }
 
@@ -501,7 +512,13 @@ fn a_finished_turn_without_sources_stays_finished_after_its_import() {
                 live("turn_end", "2", 200),
             ],
         );
-        send(&mut ingest, vec![revised("turn_start", "1", 100, revision)]);
+        let resent = vec![
+            revised("turn_start", "1", 100, revision),
+            live("turn_end", "2", 200),
+        ];
+        let batch = send(&mut ingest, resent);
+        assert_eq!(batch.updates.len(), usize::from(revision == "r2"));
+        assert!(batch.summaries.is_empty());
         assert_eq!(agent(&ingest, AGENT).activity.activity, ActivityState::Idle);
     }
 }

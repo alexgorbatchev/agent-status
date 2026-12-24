@@ -296,7 +296,12 @@ impl Reader {
             unreadable: 0,
             oversized: 0,
         };
-        let found = discover(&|| self.cancel.is_cancelled());
+        let mut found = discover(&|| self.cancel.is_cancelled());
+        // A subagent inside a session adds to it, so the session comes first.
+        found.sources.sort_by_key(|source| {
+            let (session, subagent) = archive::identity(source);
+            subagent.is_some_and(|subagent| subagent != session)
+        });
         tracing::info!(
             action = "backfill_started",
             sessions = found.sources.len(),

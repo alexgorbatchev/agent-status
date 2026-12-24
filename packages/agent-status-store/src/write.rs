@@ -225,15 +225,14 @@ pub fn record_event(
             .transpose()?;
         execute(
             tx,
-            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at,native_session_json,is_historical,was_live)
-            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,
+            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at,native_session_json,was_live)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,
                 -- An event that replaces one without a source was seen live then.
                 NOT ?11 OR COALESCE((SELECT unsourced_until>=?12 FROM agents WHERE id=?1),0))
             ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
             revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,
             observations_json=excluded.observations_json,updated_at=excluded.updated_at,
-            native_session_json=excluded.native_session_json,is_historical=excluded.is_historical,
-            was_live=MAX(was_live,excluded.was_live)",
+            native_session_json=excluded.native_session_json,was_live=MAX(was_live,excluded.was_live)",
             params![
                 frame.agent_id,
                 subagent,
@@ -515,7 +514,8 @@ pub fn touch_ingest_token(tx: &Transaction<'_>, id: &str, now: i64) -> Result<()
     Ok(())
 }
 
-/// The database's own identity, created on first use.
+/// The database's own identity, created on first use. An archive that starts to expire history
+/// gets a new one.
 pub fn database_id(tx: &Transaction<'_>) -> Result<String> {
     tx.execute(
         "INSERT INTO settings(name,value) VALUES('database_id',lower(hex(randomblob(16))))
@@ -531,6 +531,10 @@ pub fn database_id(tx: &Transaction<'_>) -> Result<String> {
 
 /// Remembers the mode, so a restart without the setting cannot start expiring an archive.
 pub fn save_retention(tx: &Transaction<'_>, retention: Retention) -> Result<()> {
+    if retention == Retention::Observation && read::retention(tx)? == Some(Retention::Archival) {
+        // Its cleanup deletes history that observers remember as imported into this database.
+        tx.execute("DELETE FROM settings WHERE name='database_id'", [])?;
+    }
     tx.execute(
         "INSERT INTO settings(name,value) VALUES('retention',?)
         ON CONFLICT(name) DO UPDATE SET value=excluded.value",

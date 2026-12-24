@@ -303,6 +303,14 @@ async fn the_daemon_imports_a_session_of_every_format_and_skips_it_the_next_time
     let (_dir, root) = root();
     let home = root.join("home");
     every_format(&home);
+    // The subagent changed last.
+    let subagent = home.join(".claude/projects/work/claude/subagents/agent-kid.jsonl");
+    std::fs::File::options()
+        .append(true)
+        .open(subagent)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + Duration::from_secs(5))
+        .unwrap();
     let ingester = Ingester::start(&root, "all", "127.0.0.1:0", Retention::Archival).await;
     let before = contents(&home);
     let log = run_daemon(&home, &root, &ingester, "backfill_finished").await;
@@ -357,6 +365,16 @@ async fn the_daemon_imports_a_session_of_every_format_and_skips_it_the_next_time
         ..Default::default()
     };
     assert!(read::agents(&db, &live, now).unwrap().is_empty());
+
+    // Subagents follow their sessions, which decide what the dashboard says about them.
+    let kinds: Vec<_> = read::events(&db, &claude.id, 100, 0, None, now)
+        .unwrap()
+        .into_iter()
+        .rev()
+        .map(|event| event.subagent_id)
+        .collect();
+    assert_eq!(kinds[..2], [None, None]);
+    assert!(kinds[2].is_some());
 
     let events = ingester.events();
     file(

@@ -100,7 +100,9 @@ Explicitly starting an archive with `observation` permanently deletes its old hi
 cleanup, within an hour. The dashboard shows agents updated in the last 30d in both
 modes. The `/ws/ingest` upgrade response reports the mode in an `agent-status-retention` header.
 `agent-status-database` identifies the database. Frames marked `isHistorical` import stored sessions
-and are refused with code `retention` in observation mode.
+and are refused with code `retention` in observation mode. Code `unsourced` refuses a copy or a
+subagent of a session with events from before sources were recorded, until the machine that ran it
+imports it. An archive that is switched to observation gets a new database ID.
 
 ## Summaries, focus and logging
 
