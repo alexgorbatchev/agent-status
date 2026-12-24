@@ -74,7 +74,8 @@ async fn real_daemon_joins_socket_http_and_database_on_interrupt_or_terminate() 
             .spawn()
             .unwrap();
         let client = reqwest::Client::new();
-        tokio::time::timeout(Duration::from_secs(5), async {
+        // Only a guard against hanging: a busy machine can take seconds to start a process.
+        tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 if let Ok(response) = client.get(format!("http://{address}/healthz")).send().await
                     && response.status().is_success()
