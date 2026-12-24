@@ -321,7 +321,13 @@ impl Ingestion {
                 } else {
                     read::distinct_subagents(&tx, &frame.agent_id)?
                 };
-                let outcome = self.classifier.process(existing, &frame, &seen, clock);
+                let outcome = self.classifier.process_event(
+                    existing,
+                    &frame,
+                    &seen,
+                    clock,
+                    read::is_repeated_prompt(&tx, &frame)?,
+                );
                 write::save_agent(&tx, &outcome.agent)?;
                 let contribution = contribution(&frame, &before, &outcome.agent.activity);
                 write::record_event(&tx, &frame, &contribution)?;

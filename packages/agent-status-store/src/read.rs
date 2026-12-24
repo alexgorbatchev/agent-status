@@ -363,6 +363,31 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
     .transpose()
 }
 
+/// Whether an editable record's prompt is already stored. Matches by creation time as well as
+/// source, because events from before schema version 14 have no source.
+pub fn is_repeated_prompt(db: &Connection, frame: &TelemetryFrame) -> Result<bool> {
+    let editable = frame
+        .source
+        .as_ref()
+        .is_some_and(|source| source.revision.is_some());
+    if !editable || frame.event_type != "turn_start" {
+        return Ok(false);
+    }
+    if event_source(db, frame)?.is_some() {
+        return Ok(true);
+    }
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM telemetry_events WHERE agent_id=? AND timestamp=?
+            AND event_type='turn_start' AND COALESCE(subagent_id,'')=?)",
+        params![
+            frame.agent_id,
+            frame.timestamp,
+            frame.subagent_id.as_deref().unwrap_or_default()
+        ],
+        |row| row.get(0),
+    )?)
+}
+
 /// Event IDs are returned in `seq`, matching the paginated dashboard log contract.
 pub fn events(
     db: &Connection,

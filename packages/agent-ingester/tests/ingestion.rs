@@ -773,22 +773,92 @@ fn a_shell_command_the_user_runs_in_pi_leaves_the_turn_finished() {
     assert_eq!(batch.updates[0].activity.activity, ActivityState::Busy);
 }
 
+fn opencode_prompt(seq: i64, id: &str, timestamp: i64) -> TelemetryFrame {
+    let mut frame = sourced(seq, "turn_start", id);
+    frame.harness = HarnessType::Opencode;
+    frame.timestamp = timestamp;
+    frame.source.as_mut().unwrap().revision = Some("second".into());
+    frame.data.last_prompt = Some("resent".into());
+    frame
+}
+
 #[test]
-fn an_edited_earlier_prompt_does_not_restart_its_finished_turn() {
+fn a_resent_prompt_does_not_restart_its_finished_turn() {
     let (mut ingest, finished) = finished_turn(HarnessType::Opencode);
-    let prompt = |seq, id: &str, timestamp| {
-        let mut frame = sourced(seq, "turn_start", id);
-        frame.harness = HarnessType::Opencode;
-        frame.timestamp = timestamp;
-        frame.source.as_mut().unwrap().revision = Some("second".into());
-        frame
-    };
     let batch = ingest
-        .process_frames("env", &[prompt(3, "prompt", 1000)], 3000)
+        .process_frames("env", &[opencode_prompt(3, "prompt", 1000)], 3000)
         .unwrap();
     assert_eq!(batch.updates[0].activity, finished.activity);
+
+    // Events stored before source identities existed are recognized by creation time.
+    let (mut ingest, finished) = finished_turn(HarnessType::Opencode);
+    ingest
+        .connection()
+        .execute("DELETE FROM event_sources", [])
+        .unwrap();
     let batch = ingest
-        .process_frames("env", &[prompt(4, "next", 3000)], 3000)
+        .process_frames("env", &[opencode_prompt(3, "prompt", 1000)], 3000)
+        .unwrap();
+    assert_eq!(batch.updates[0].activity, finished.activity);
+}
+
+#[test]
+fn a_new_prompt_starts_a_turn_even_when_a_timer_updated_the_agent_after_it_was_written() {
+    let (mut ingest, finished) = finished_turn(HarnessType::Opencode);
+    assert_eq!(finished.activity.updated_at, 2010);
+    let batch = ingest
+        .process_frames("env", &[opencode_prompt(3, "next", 2005)], 2012)
         .unwrap();
     assert_eq!(batch.updates[0].activity.activity, ActivityState::Busy);
+    assert_eq!(batch.updates[0].activity.has_unseen_completion, None);
+}
+
+#[test]
+fn quiet_events_inside_the_grace_period_do_not_keep_a_finished_turn_busy() {
+    let mut shell = sourced(3, "tool_call", "shell");
+    shell.data.role = Some("user".into());
+    shell.data.tool_name = Some("bash".into());
+    for (harness, quiet) in [
+        (HarnessType::Pi, shell),
+        (HarnessType::Opencode, opencode_prompt(3, "prompt", 1000)),
+    ] {
+        let mut ingest = Ingestion::from_connection(
+            agent_status_store::open_writer(":memory:").unwrap(),
+            Config {
+                idle_grace: std::time::Duration::from_millis(10),
+                ..Default::default()
+            },
+        );
+        let mut start = sourced(1, "turn_start", "prompt");
+        start.source.as_mut().unwrap().revision = Some("first".into());
+        let mut end = sourced(2, "turn_end", "end");
+        end.data.stop_reason = Some("stop".into());
+        end.timestamp = 2000;
+        start.harness = harness.clone();
+        end.harness = harness.clone();
+        ingest.process_frames("env", &[start, end], 2000).unwrap();
+        ingest.process_frames("env", &[quiet], 2005).unwrap();
+        let settled = ingest.tick(2010).unwrap();
+        let activity = &settled.updates[0].activity;
+        assert_eq!(activity.activity, ActivityState::Idle, "{harness:?}");
+        assert_eq!(activity.has_unseen_completion, Some(true), "{harness:?}");
+    }
+}
+
+#[test]
+fn a_shell_command_does_not_disable_the_silence_timeout_of_a_dead_turn() {
+    let mut ingest = Ingestion::from_connection(
+        agent_status_store::open_writer(":memory:").unwrap(),
+        Config {
+            silence_timeout: std::time::Duration::from_millis(100),
+            ..Default::default()
+        },
+    );
+    let mut shell = sourced(2, "tool_result", "shell");
+    shell.data.role = Some("user".into());
+    ingest
+        .process_frames("env", &[sourced(1, "turn_start", "prompt"), shell], 1000)
+        .unwrap();
+    let settled = ingest.tick(1200).unwrap();
+    assert_eq!(settled.updates[0].activity.activity, ActivityState::Idle);
 }

@@ -198,6 +198,18 @@ impl Classifier {
         seen: &[String],
         clock: i64,
     ) -> Outcome {
+        self.process_event(existing, frame, seen, clock, false)
+    }
+    /// `repeated` marks a prompt that is already stored and was resent because its record or
+    /// our parsing of it changed. Its turn may be over, and the end is not resent.
+    pub(crate) fn process_event(
+        &mut self,
+        existing: Option<AgentState>,
+        frame: &TelemetryFrame,
+        seen: &[String],
+        clock: i64,
+        repeated: bool,
+    ) -> Outcome {
         let now = if frame.timestamp == 0 {
             clock
         } else {
@@ -207,10 +219,9 @@ impl Classifier {
         agent.environment = frame.environment.clone();
         agent.workspace = frame.workspace.clone();
         agent.project = frame.project.clone();
-        let previous = agent.activity.updated_at;
         if !matches!(frame.event_type.as_str(), "run_exited" | "summary") {
             // A restarted observer reports old process start times for agents that are active now.
-            agent.activity.updated_at = previous.max(now);
+            agent.activity.updated_at = agent.activity.updated_at.max(now);
         }
         if agent.is_hidden
             && agent.hidden_at.is_none_or(|at| now > at)
@@ -226,12 +237,16 @@ impl Classifier {
             .contexts
             .remove(&agent.id)
             .unwrap_or_else(|| Context::restore(&agent, seen));
-        context.generation = context.generation.wrapping_add(1);
-        if frame.event_type != "summary" {
-            context.last_event = now;
-        }
-        if !is_sub && root_state_event(&frame.event_type) {
-            context.root_generation = context.root_generation.wrapping_add(1);
+        // These leave the turn, its timers and its summary context exactly as they were.
+        let quiet = !is_sub && (repeated || user_shell(frame));
+        if !quiet {
+            context.generation = context.generation.wrapping_add(1);
+            if frame.event_type != "summary" {
+                context.last_event = now;
+            }
+            if !is_sub && root_state_event(&frame.event_type) {
+                context.root_generation = context.root_generation.wrapping_add(1);
+            }
         }
         // Metadata and token accumulation belong to the row; root state stays independent of subagent rollups.
         let latest = &agent.activity;
@@ -243,7 +258,8 @@ impl Classifier {
         context.root.context_window = latest.context_window;
         context.root.context_fullness = latest.context_fullness;
         context.root.current_run = latest.current_run.clone();
-        if let Some(prompt) = nonempty(frame.data.last_prompt.as_deref())
+        if !quiet
+            && let Some(prompt) = nonempty(frame.data.last_prompt.as_deref())
             && prompt != context.last_prompt
         {
             context.last_prompt = prompt.into();
@@ -256,7 +272,7 @@ impl Classifier {
                 context.subagent(frame, now, clock, &self.config);
             }
             None
-        } else if user_shell(frame) || (now < previous && edited_prompt(frame)) {
+        } else if quiet {
             None
         } else {
             context.root_event(&agent.id, frame, now, clock, &self.config)
@@ -414,15 +430,6 @@ fn user_shell(frame: &TelemetryFrame) -> bool {
     frame.harness == HarnessType::Pi
         && frame.data.role.as_deref() == Some("user")
         && matches!(frame.event_type.as_str(), "tool_call" | "tool_result")
-}
-/// A harness that edits records in place resends an earlier prompt when its content or our
-/// parsing of it changes. Its turn may be over, and the end is not resent.
-fn edited_prompt(frame: &TelemetryFrame) -> bool {
-    frame.event_type == "turn_start"
-        && frame
-            .source
-            .as_ref()
-            .is_some_and(|source| source.revision.is_some())
 }
 fn root_state_event(event: &str) -> bool {
     matches!(
