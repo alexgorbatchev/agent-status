@@ -226,7 +226,10 @@ pub fn record_event(
         execute(
             tx,
             "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at,native_session_json,is_historical,was_live)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,
+                -- An event that replaces one without a source was seen live then.
+                NOT ?11 OR COALESCE((SELECT unsourced_until>=?12 FROM agents WHERE id=?1),0))
+            ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
             revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,
             observations_json=excluded.observations_json,updated_at=excluded.updated_at,
             native_session_json=excluded.native_session_json,is_historical=excluded.is_historical,
@@ -248,7 +251,7 @@ pub fn record_event(
                     .map(serde_json::to_string)
                     .transpose()?,
                 frame.is_historical,
-                !frame.is_historical
+                frame.timestamp
             ],
         )?;
     } else if !matches!(frame.event_type.as_str(), "run_started" | "run_exited") {
@@ -259,6 +262,47 @@ pub fn record_event(
         )?;
     }
     Ok(id)
+}
+
+/// Stores an event again whose row expired. Its source and what it added to totals remain.
+pub fn restore_event(
+    tx: &Transaction<'_>,
+    frame: &TelemetryFrame,
+    stored: &read::StoredSource,
+) -> Result<()> {
+    let source = frame
+        .source
+        .as_ref()
+        .filter(|source| source.revision == stored.revision);
+    let Some(source) = source else { return Ok(()) };
+    let is_stored: bool = tx
+        .prepare_cached("SELECT EXISTS(SELECT 1 FROM telemetry_events WHERE id=?)")?
+        .query_row([stored.event_id], |row| row.get(0))?;
+    if is_stored {
+        return Ok(());
+    }
+    execute(
+        tx,
+        "INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES(?,?,?,?,?)",
+        params![
+            frame.agent_id,
+            frame.subagent_id,
+            frame.event_type,
+            frame.timestamp,
+            serde_json::to_string(&frame.data)?
+        ],
+    )?;
+    execute(
+        tx,
+        "UPDATE event_sources SET event_id=? WHERE agent_id=? AND subagent_id=? AND source_id=?",
+        params![
+            tx.last_insert_rowid(),
+            frame.agent_id,
+            frame.subagent_id.as_deref().unwrap_or_default(),
+            source.id
+        ],
+    )?;
+    Ok(())
 }
 
 /// Removes events that cannot be recognized when their session is imported. Returns what the
@@ -274,7 +318,10 @@ pub fn remove_unsourced(tx: &Transaction<'_>, agent: &str) -> Result<Contributio
             SELECT value FROM event_sources, json_each(observations_json) WHERE agent_id=?1)",
         [agent],
     )?;
-    tx.execute("UPDATE agents SET has_unsourced=0 WHERE id=?", [agent])?;
+    tx.execute(
+        "UPDATE agents SET has_unsourced=0,unsourced_until=updated_at WHERE id=?",
+        [agent],
+    )?;
     let mut statement = tx.prepare(
         "SELECT usage_json,cost_usd FROM event_sources s WHERE agent_id=?1 AND NOT EXISTS(
             SELECT 1 FROM linked_sessions l WHERE l.agent_id=?1 AND NOT l.is_counted

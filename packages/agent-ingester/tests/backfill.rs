@@ -405,13 +405,19 @@ fn events_stored_without_a_source_are_replaced_by_their_imported_session() {
         )
         .unwrap();
 
-    // Another machine's copy might be incomplete, so it neither replaces nor repeats them.
+    // Another machine's copy or a subagent might be incomplete, so neither replaces them.
     let mut copy = stored(live("turn_end", "2", 200));
     copy.seq = 1;
     copy.env_id = "other".into();
     copy.environment.id = "other".into();
     copy.agent_id = format!("other:codex:{SESSION}");
-    ingest.process_frames("other", &[copy], START).unwrap();
+    let mut subagent = stored(session().remove(4));
+    subagent.seq = 100;
+    for frame in [copy, subagent] {
+        let environment = frame.env_id.clone();
+        let result = ingest.process_frames(&environment, &[frame], START);
+        assert!(matches!(result, Err(Error::Unsourced)));
+    }
     assert_eq!(agent(&ingest, AGENT).activity.usage.input, 20);
 
     import_live(&mut ingest, session());
@@ -452,4 +458,61 @@ fn a_prompt_that_was_only_imported_starts_its_turn_even_in_a_new_revision() {
     import(&mut ingest, vec![revised("turn_start", "1", 100, "r1")]);
     send(&mut ingest, vec![revised("turn_start", "1", 100, "r2")]);
     assert_eq!(agent(&ingest, AGENT).activity.activity, ActivityState::Busy);
+}
+
+#[test]
+fn an_import_restores_events_that_observation_mode_deleted() {
+    let mut ingest = ingester();
+    send(&mut ingest, session());
+    let before = (agent(&ingest, AGENT), events(&ingest));
+    ingest
+        .connection()
+        .execute("DELETE FROM telemetry_events", [])
+        .unwrap();
+    for _ in 0..2 {
+        import(&mut ingest, session());
+        let restored = events(&ingest);
+        let expected = before
+            .1
+            .iter()
+            .filter(|event| event.source.is_none() && event.event_type != "run_started");
+        assert!(
+            restored
+                .iter()
+                .map(|event| (&event.event_type, event.timestamp, &event.data))
+                .eq(expected.map(|event| (&event.event_type, event.timestamp, &event.data)))
+        );
+        assert_eq!(agent(&ingest, AGENT), before.0);
+    }
+}
+
+#[test]
+fn a_finished_turn_without_sources_stays_finished_after_its_import() {
+    for revision in ["r1", "r2"] {
+        let mut ingest = ingester();
+        let mut turn = vec![live("turn_start", "1", 100), live("turn_end", "2", 200)];
+        turn.iter_mut().for_each(|frame| frame.source = None);
+        send(&mut ingest, turn);
+        ingest.tick(START + 60_000).unwrap();
+        import_live(
+            &mut ingest,
+            vec![
+                revised("turn_start", "1", 100, "r1"),
+                live("turn_end", "2", 200),
+            ],
+        );
+        send(&mut ingest, vec![revised("turn_start", "1", 100, revision)]);
+        assert_eq!(agent(&ingest, AGENT).activity.activity, ActivityState::Idle);
+    }
+}
+
+#[test]
+fn dashboards_learn_that_unmatched_totals_are_gone_even_if_every_event_is_known() {
+    let mut ingest = ingester();
+    let mut unsourced = live("turn_end", "", 200);
+    unsourced.source = None;
+    send(&mut ingest, vec![live("turn_end", "2", 200), unsourced]);
+    assert_eq!(agent(&ingest, AGENT).activity.usage.input, 20);
+    import_live(&mut ingest, vec![live("turn_end", "2", 200)]);
+    assert_eq!(agent(&ingest, AGENT).activity.usage.input, 10);
 }

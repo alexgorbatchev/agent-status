@@ -952,3 +952,38 @@ fn removing_events_without_a_source_leaves_what_the_other_events_add() {
     let kinds: Vec<_> = left.iter().map(|event| event.event_type.as_str()).collect();
     assert_eq!(kinds, ["usage", "turn_start", "turn_end", "run_started"]);
 }
+
+#[test]
+fn an_expired_event_is_stored_again_only_in_the_revision_that_was_counted() {
+    let mut db = open_writer(":memory:").unwrap();
+    let agent = fixture();
+    let event = |revision: &str| TelemetryFrame {
+        agent_id: agent.id.clone(),
+        event_type: "turn_start".into(),
+        timestamp: 1,
+        source: Some(EventSource {
+            id: "1".into(),
+            revision: Some(revision.into()),
+            updated_at: None,
+        }),
+        ..Default::default()
+    };
+    let tx = db.transaction().unwrap();
+    write::save_agent(&tx, &agent).unwrap();
+    write::record_event(&tx, &event("new"), &Default::default()).unwrap();
+    let count = || read::events(&tx, &agent.id, 10, 0, None, 1).unwrap().len();
+    let restore = |revision: &str| {
+        let frame = event(revision);
+        let stored = read::event_source(&tx, &frame).unwrap().unwrap();
+        write::restore_event(&tx, &frame, &stored).unwrap();
+    };
+    restore("new");
+    assert_eq!(count(), 1);
+    write::prune(&tx, 2, 0).unwrap();
+    assert_eq!(count(), 0);
+    restore("old");
+    assert_eq!(count(), 0);
+    restore("new");
+    restore("new");
+    assert_eq!(count(), 1);
+}

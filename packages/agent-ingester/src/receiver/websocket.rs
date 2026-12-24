@@ -407,6 +407,10 @@ fn failure(error: &owner::Error) -> IngesterMessage {
             "retention",
             "importing stored sessions needs an ingester in archival mode",
         ),
+        owner::Error::Ingestion(ingestion::Error::Unsourced) => (
+            "unsourced",
+            "the machine that ran this session must import it first",
+        ),
         owner::Error::Ingestion(ingestion::Error::Sequence) => {
             ("sequence", "telemetry sequence must be positive")
         }

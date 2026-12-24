@@ -128,7 +128,10 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
                 add_columns(
                     &tx,
                     "agents",
-                    &[("has_unsourced", "INTEGER NOT NULL DEFAULT 0")],
+                    &[
+                        ("has_unsourced", "INTEGER NOT NULL DEFAULT 0"),
+                        ("unsourced_until", "INTEGER"),
+                    ],
                 )?;
                 tx.execute_batch(include_str!("sql/v19.sql"))?;
             }

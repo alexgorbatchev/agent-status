@@ -32,6 +32,8 @@ pub enum Error {
     Identity,
     #[error("importing stored sessions needs an ingester in archival mode")]
     Retention,
+    #[error("the machine that ran this session must import it first")]
+    Unsourced,
     #[error("telemetry sequence must be positive")]
     Sequence,
     #[error("state change contains no supported fields")]
@@ -504,27 +506,28 @@ impl Ingestion {
                         agent.source_environments.sort();
                     }
                 }
-                // Events from before sources were recorded cannot be matched with the import, which
-                // has the whole session. Another machine's copy might not.
+                // Events from before sources were recorded cannot be matched, so the import replaces
+                // them. Another machine's copy or a subagent might not have all of them.
                 if frame.is_historical
                     && frame.source.is_some()
                     && let Some(agent) = &mut existing
                     && read::has_unsourced(&tx, &agent.id)?
                 {
-                    if agent.environment.id == environment {
-                        let kept = write::remove_unsourced(&tx, &agent.id)?;
-                        agent.activity.usage = kept.usage.unwrap_or_default();
-                        if let Some(cost) = &mut agent.activity.cost {
-                            cost.total = kept.cost;
-                        }
-                        self.classifier.sync_totals(agent);
-                        write::save_agent(&tx, agent)?;
-                    } else {
-                        role = Role::Ignored;
+                    if agent.environment.id != environment || frame.inner_subagent().is_some() {
+                        return Err(Error::Unsourced);
+                    }
+                    let kept = write::remove_unsourced(&tx, &agent.id)?;
+                    agent.activity.usage = kept.usage.unwrap_or_default();
+                    if let Some(cost) = &mut agent.activity.cost {
+                        cost.total = kept.cost;
+                    }
+                    self.classifier.sync_totals(agent);
+                    write::save_agent(&tx, agent)?;
+                    if read::has_run(&tx, &agent.id)? {
+                        corrected.insert(agent.id.clone());
                     }
                 }
-                if role == Role::Ignored && !frame.is_historical && frame.inner_subagent().is_none()
-                {
+                if role == Role::Ignored && frame.inner_subagent().is_none() {
                     let copy = if frame.event_type == "run_started" {
                         write::Copy::Open(&frame)
                     } else {
@@ -533,8 +536,14 @@ impl Ingestion {
                     write::save_copy(&tx, &frame.agent_id, environment, copy)?;
                 }
                 if role == Role::Ignored || is_duplicate {
-                    // Acknowledge it and change nothing. A duplicate can be a replay under a new
+                    // Acknowledge it and change no state. A duplicate can be a replay under a new
                     // sequence number or a copy from another environment.
+                    if frame.is_historical
+                        && let Some(stored) = &stored
+                    {
+                        // Observation mode deleted the event before this became an archive.
+                        write::restore_event(&tx, &frame, stored)?;
+                    }
                     batch.up_to = frame.seq;
                     continue;
                 }
