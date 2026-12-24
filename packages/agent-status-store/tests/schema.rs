@@ -362,3 +362,32 @@ fn version_fourteen_adds_event_sources_and_keeps_earlier_events() {
         "{plan:?}"
     );
 }
+
+#[test]
+fn version_sixteen_keeps_every_table_that_refers_to_agents() {
+    let mut db = Connection::open_in_memory().unwrap();
+    version_ten(&db);
+    db.execute_batch("INSERT INTO environments VALUES('env','Local','host','linux','user',0,1000);
+        INSERT INTO agents(id,session_id,environment_id,harness,project_id,project_name,canonical_root,branch,cwd,first_started_at,updated_at,activity)
+        VALUES('agent','session','env','agy','project','project','/repo','main','/repo',1000,1000,'IDLE');").unwrap_err();
+    db.execute_batch("INSERT INTO agents(id,session_id,environment_id,harness,project_id,project_name,canonical_root,branch,cwd,first_started_at,updated_at,activity)
+        VALUES('agent','session','env','codex','project','project','/repo','main','/repo',1000,1000,'IDLE');
+        INSERT INTO telemetry_events(agent_id,event_type,timestamp,data_json) VALUES('agent','thinking',1000,'{}');").unwrap();
+    migrate(&mut db).unwrap();
+    let count = |table: &str| -> i64 {
+        db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!((count("agents"), count("telemetry_events")), (1, 1));
+    assert!(
+        db.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query([])
+            .unwrap()
+            .next()
+            .unwrap()
+            .is_none()
+    );
+    db.execute("DELETE FROM agents", []).unwrap();
+    assert_eq!(count("telemetry_events"), 0);
+}

@@ -207,9 +207,10 @@ impl Classifier {
         agent.environment = frame.environment.clone();
         agent.workspace = frame.workspace.clone();
         agent.project = frame.project.clone();
+        let previous = agent.activity.updated_at;
         if !matches!(frame.event_type.as_str(), "run_exited" | "summary") {
             // A restarted observer reports old process start times for agents that are active now.
-            agent.activity.updated_at = agent.activity.updated_at.max(now);
+            agent.activity.updated_at = previous.max(now);
         }
         if agent.is_hidden
             && agent.hidden_at.is_none_or(|at| now > at)
@@ -254,6 +255,8 @@ impl Classifier {
             if frame.event_type != "summary" {
                 context.subagent(frame, now, clock, &self.config);
             }
+            None
+        } else if user_shell(frame) || (now < previous && edited_prompt(frame)) {
             None
         } else {
             context.root_event(&agent.id, frame, now, clock, &self.config)
@@ -405,6 +408,21 @@ fn nonempty(value: Option<&str>) -> Option<&str> {
 pub fn is_rate_limited(data: &EventData) -> bool {
     data.is_rate_limit
         .unwrap_or(data.rate_limit_reset_at.is_some() || data.retry_after_seconds.is_some())
+}
+/// A Pi `!command` runs outside an agent turn, so no turn end follows it.
+fn user_shell(frame: &TelemetryFrame) -> bool {
+    frame.harness == HarnessType::Pi
+        && frame.data.role.as_deref() == Some("user")
+        && matches!(frame.event_type.as_str(), "tool_call" | "tool_result")
+}
+/// A harness that edits records in place resends an earlier prompt when its content or our
+/// parsing of it changes. Its turn may be over, and the end is not resent.
+fn edited_prompt(frame: &TelemetryFrame) -> bool {
+    frame.event_type == "turn_start"
+        && frame
+            .source
+            .as_ref()
+            .is_some_and(|source| source.revision.is_some())
 }
 fn root_state_event(event: &str) -> bool {
     matches!(

@@ -103,14 +103,15 @@ export function LogDrawer({
     };
   }, []);
 
+  const debugCommand = agent && getAgentDebugCommand(agent);
+
   const handleCopyDebugCommand = useCallback(async (): Promise<void> => {
     if (!agent) {
       return;
     }
-    const command = getAgentDebugCommand(agent);
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    if (debugCommand && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(command);
+        await navigator.clipboard.writeText(debugCommand);
         setCopiedAgentId(agent.id);
         if (copiedTimeoutRef.current) {
           clearTimeout(copiedTimeoutRef.current);
@@ -122,7 +123,7 @@ export function LogDrawer({
         // Fallback gracefully if clipboard access fails
       }
     }
-  }, [agent]);
+  }, [agent, debugCommand]);
 
   const handleFocus = useCallback(async (): Promise<void> => {
     if (!agent || agent.activity.lifecycle !== "RUNNING" || isFocusing) {
@@ -203,18 +204,20 @@ export function LogDrawer({
             </IconWrapper>
           </button>
 
-          <button
-            type="button"
-            aria-label={hasCopied ? "Debug command copied" : "Copy debug command to clipboard"}
-            title={hasCopied ? "Copied to clipboard!" : "Copy debug command to clipboard"}
-            data-testid="LogDrawer--debug-button"
-            onClick={handleCopyDebugCommand}
-            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors"
-          >
-            <IconWrapper size="lg" tone={hasCopied ? "success" : undefined}>
-              {hasCopied ? <Check size={20} /> : <Terminal size={20} />}
-            </IconWrapper>
-          </button>
+          {debugCommand && (
+            <button
+              type="button"
+              aria-label={hasCopied ? "Debug command copied" : "Copy debug command to clipboard"}
+              title={hasCopied ? "Copied to clipboard!" : "Copy debug command to clipboard"}
+              data-testid="LogDrawer--debug-button"
+              onClick={handleCopyDebugCommand}
+              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors"
+            >
+              <IconWrapper size="lg" tone={hasCopied ? "success" : undefined}>
+                {hasCopied ? <Check size={20} /> : <Terminal size={20} />}
+              </IconWrapper>
+            </button>
+          )}
 
           <button
             type="button"

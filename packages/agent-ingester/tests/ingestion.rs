@@ -718,3 +718,77 @@ fn sessions_from_every_harness_and_unknown_ones_are_stored_and_read_back() {
         );
     }
 }
+
+fn finished_turn(harness: HarnessType) -> (Ingestion, AgentState) {
+    let mut ingest = Ingestion::from_connection(
+        agent_status_store::open_writer(":memory:").unwrap(),
+        Config {
+            idle_grace: std::time::Duration::from_millis(10),
+            ..Default::default()
+        },
+    );
+    let mut start = sourced(1, "turn_start", "prompt");
+    let mut end = sourced(2, "turn_end", "end");
+    end.data.stop_reason = Some("stop".into());
+    end.timestamp = 2000;
+    for frame in [&mut start, &mut end] {
+        frame.harness = harness.clone();
+        frame.source.as_mut().unwrap().revision = Some("first".into());
+    }
+    ingest.process_frames("env", &[start, end], 2000).unwrap();
+    ingest.tick(2010).unwrap();
+    let agent = read::agent(ingest.connection(), "agent", 2010).unwrap();
+    assert_eq!(agent.activity.has_unseen_completion, Some(true));
+    (ingest, agent)
+}
+
+#[test]
+fn a_shell_command_the_user_runs_in_pi_leaves_the_turn_finished() {
+    let (mut ingest, _) = finished_turn(HarnessType::Pi);
+    let shell = |seq, event: &str| {
+        let mut frame = sourced(seq, event, event);
+        frame.timestamp = 3000;
+        frame.data.role = Some("user".into());
+        frame.data.tool_name = Some("bash".into());
+        frame
+    };
+    let batch = ingest
+        .process_frames(
+            "env",
+            &[shell(3, "tool_call"), shell(4, "tool_result")],
+            3000,
+        )
+        .unwrap();
+    let activity = &batch.updates[1].activity;
+    assert_eq!(activity.activity, ActivityState::Idle);
+    assert_eq!(activity.has_unseen_completion, Some(true));
+    assert_eq!((&activity.active_tool, activity.updated_at), (&None, 3000));
+    assert_eq!(stored(&ingest).len(), 4);
+
+    // Claude Code records ordinary tool results as user messages.
+    let (mut ingest, _) = finished_turn(HarnessType::ClaudeCode);
+    let mut result = shell(3, "tool_result");
+    result.harness = HarnessType::ClaudeCode;
+    let batch = ingest.process_frames("env", &[result], 3000).unwrap();
+    assert_eq!(batch.updates[0].activity.activity, ActivityState::Busy);
+}
+
+#[test]
+fn an_edited_earlier_prompt_does_not_restart_its_finished_turn() {
+    let (mut ingest, finished) = finished_turn(HarnessType::Opencode);
+    let prompt = |seq, id: &str, timestamp| {
+        let mut frame = sourced(seq, "turn_start", id);
+        frame.harness = HarnessType::Opencode;
+        frame.timestamp = timestamp;
+        frame.source.as_mut().unwrap().revision = Some("second".into());
+        frame
+    };
+    let batch = ingest
+        .process_frames("env", &[prompt(3, "prompt", 1000)], 3000)
+        .unwrap();
+    assert_eq!(batch.updates[0].activity, finished.activity);
+    let batch = ingest
+        .process_frames("env", &[prompt(4, "next", 3000)], 3000)
+        .unwrap();
+    assert_eq!(batch.updates[0].activity.activity, ActivityState::Busy);
+}

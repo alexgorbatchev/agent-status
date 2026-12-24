@@ -456,6 +456,11 @@ describe("agentUtils", () => {
       });
       expect(getAgentDebugCommand(agent)).toBe("just debug run session replay --harness opencode sess-opencode-012");
     });
+
+    it("has no command for a harness the debug tool cannot replay", () => {
+      const agent = factory_createAgent({ harness: "copilot", sessionId: "sess-copilot-345" });
+      expect(getAgentDebugCommand(agent)).toBeNull();
+    });
   });
 
   describe("getToolExecutionDuration", () => {

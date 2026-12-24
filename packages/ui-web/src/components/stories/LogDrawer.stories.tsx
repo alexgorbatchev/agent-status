@@ -8,11 +8,13 @@ const meta: Meta<typeof LogDrawer> = {
   title: "@agent-status/ui-web/components/LogDrawer",
 };
 
+export default meta;
+
 type Story = StoryObj<typeof LogDrawer>;
 
 const onClose = fn();
 
-const Default: Story = {
+export const Default: Story = {
   args: {
     agent: fixture_agentStateRunning,
     onClose,
@@ -38,5 +40,14 @@ const Default: Story = {
   },
 };
 
-export default meta;
-export { Default as LogDrawer };
+export const WithoutDebugCommand: Story = {
+  args: {
+    agent: { ...fixture_agentStateRunning, harness: "copilot" },
+    onClose,
+  },
+  async play({ canvasElement }) {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTestId("LogDrawer--close-button")).toBeVisible();
+    await expect(canvas.queryByTestId("LogDrawer--debug-button")).not.toBeInTheDocument();
+  },
+};

@@ -13,14 +13,14 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
     }
     for next in version + 1..=VERSION {
         if next == 6 {
-            rebuild_agents(db, next, |tx| {
+            rebuild_agents(db, next, "", |tx| {
                 tx.execute_batch(include_str!("sql/v6.sql"))?;
                 Ok(())
             })?;
             continue;
         }
         if next == 11 {
-            rebuild_agents(db, next, |tx| {
+            rebuild_agents(db, next, "", |tx| {
                 replace_harness_check(
                     tx,
                     "harness IN ('claude-code','pi','codex','opencode')",
@@ -31,8 +31,10 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
         }
         if next == 16 {
             // The code names the harnesses. A database list would need a rebuild for each new
-            // one, and rejecting an unknown name blocks its observer's delivery.
-            rebuild_agents(db, next, |tx| {
+            // one, and rejecting an unknown name blocks its observer's delivery. The copy keeps
+            // every agent ID, so rows that refer to agents stay valid. Checking all of them
+            // takes a minute on a large archive.
+            rebuild_agents(db, next, "(agents)", |tx| {
                 replace_harness_check(
                     tx,
                     "harness IN ('claude-code','pi','codex','opencode','agy')",
@@ -128,9 +130,12 @@ fn add_columns(tx: &Transaction<'_>, columns: &[(&str, &str)]) -> Result<()> {
     Ok(())
 }
 
+/// `check` limits the foreign key check to one table. Empty checks every table, which reads
+/// all stored telemetry.
 fn rebuild_agents(
     db: &mut Connection,
     version: i64,
+    check: &str,
     rebuild: impl FnOnce(&Transaction<'_>) -> Result<()>,
 ) -> Result<()> {
     // SQLite requires disabling foreign keys before entering the rebuild transaction.
@@ -139,7 +144,7 @@ fn rebuild_agents(
         let tx = db.transaction()?;
         rebuild(&tx)?;
         let violation = tx
-            .query_row("PRAGMA foreign_key_check", [], |row| {
+            .query_row(&format!("PRAGMA foreign_key_check{check}"), [], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, Option<i64>>(1)?,

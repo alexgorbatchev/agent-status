@@ -1,4 +1,4 @@
-import type { IAgentState, IAgentActivity } from "../types";
+import type { IAgentState, IAgentActivity, HarnessType } from "../types";
 
 export function calculateTotalSpend(agents: IAgentState[]): number {
   return agents.reduce((acc, a) => acc + (a.activity.cost?.total || 0), 0);
@@ -240,7 +240,13 @@ export function formatExactTime(timestamp: number): string {
   return new Date(timestamp).toLocaleString();
 }
 
-export function getAgentDebugCommand(agent: IAgentState): string {
+// `agent-debug session replay` reads only these transcripts.
+const REPLAYABLE_HARNESSES: ReadonlySet<HarnessType> = new Set(["claude-code", "pi", "codex", "opencode", "agy"]);
+
+export function getAgentDebugCommand(agent: IAgentState): string | null {
+  if (!REPLAYABLE_HARNESSES.has(agent.harness)) {
+    return null;
+  }
   return `just debug run session replay --harness ${agent.harness} ${agent.sessionId}`;
 }
 

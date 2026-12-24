@@ -9,13 +9,13 @@ description = "Shared telemetry contracts, usage evidence, model capacity resolu
 local-focus = ["dep:agent-watcher", "dep:path-clean", "dep:thiserror", "dep:tokio", "dep:tokio-util", "dep:uzers"]
 
 [dependencies]
-agent-watcher = { git = "https://github.com/alexgorbatchev/agent-watcher.git", rev = "4ee49b1f1e2143f704cf6c3e8808b279eb83c111", optional = true }
+agent-watcher = { git = "https://github.com/alexgorbatchev/agent-watcher.git", rev = "7043a8417411f9f5b93aa32a035b36cd0e01ba8d", optional = true }
 path-clean = { version = "1", optional = true }
 thiserror = { version = "2", optional = true }
 tokio = { version = "1", features = ["io-util", "net", "process", "rt", "time", "macros"], optional = true }
 tokio-util = { version = "0.7", features = ["rt"], optional = true }
 uzers = { version = "0.12", optional = true }
-agent-parser = { git = "https://github.com/alexgorbatchev/agent-parser.git", rev = "50edb2ec3d5249572f953fd91c787cbe82e7eca5" }
+agent-parser = { git = "https://github.com/alexgorbatchev/agent-parser.git", rev = "6244c36391f18a6275320ac6f0fe3b600ea848ae" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
