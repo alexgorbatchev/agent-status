@@ -369,3 +369,28 @@ fn skill_install_help_and_existing_completion_work() {
             .contains("complete ")
     );
 }
+
+#[test]
+fn backfill_is_off_unless_the_flag_or_the_environment_asks_for_it() {
+    let is_backfill = |args: &[&str], value: &str| {
+        let args: Vec<_> = ["agent-observer"].iter().chain(args).copied().collect();
+        let mut output = Vec::new();
+        cli::parse_with_env(args, Mode::Agent, &mut output, |key| {
+            (key == "AGENT_STATUS_BACKFILL").then(|| value.to_string())
+        })
+        .map(|action| match action {
+            Action::Observe(options) => options.is_backfill,
+            Action::Printed => panic!("expected daemon options"),
+        })
+    };
+    assert!(!is_backfill(&[], "").unwrap());
+    assert!(!is_backfill(&[], "0").unwrap());
+    assert!(is_backfill(&[], "true").unwrap());
+    assert!(is_backfill(&["--backfill"], "false").unwrap());
+    assert!(!is_backfill(&["--backfill=false"], "1").unwrap());
+    let error = is_backfill(&[], "yes please").err().unwrap();
+    assert!(
+        error.to_string().contains("AGENT_STATUS_BACKFILL"),
+        "{error}"
+    );
+}

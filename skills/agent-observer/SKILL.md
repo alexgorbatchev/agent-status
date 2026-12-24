@@ -4,7 +4,7 @@ description: Use when operating agent-observer to monitor local coding-agent ses
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 11:01
-  last_modified: 2026-12-23 14:59
+  last_modified: 2026-12-23 19:20
   status: current
 ---
 
@@ -49,6 +49,7 @@ Explicit flags override environment defaults.
 | --codex-sessions-dir | string | empty | Codex sessions directory, else environment/default. |
 | --opencode-db-path | string | empty | OpenCode database, else environment/default. |
 | --agy-sessions-dir | string | empty | Antigravity CLI session directory, else environment/default. |
+| --backfill | bool | false | Import stored sessions into an archival ingester; AGENT_STATUS_BACKFILL (true, 1, false, 0) overrides default. |
 | --log-level | string | info | debug, info, warn, warning, error; case-insensitive; empty selects info. |
 | --log-dir | string | empty | Rotating-log directory. |
 | --log-file | string | empty | Exact rotating-log filename. |
@@ -92,6 +93,27 @@ Dashboard terminal focus needs v0.1.2 or later on observer and ingester. Set `HE
 only when the socket is not at `$XDG_CONFIG_HOME/herdr/herdr.sock` or `~/.config/herdr/herdr.sock`.
 On macOS focus also activates the application named by `HERDR_TERMINAL_APP`, else `TERM_PROGRAM`
 (best effort).
+
+## Importing stored sessions
+
+`--backfill` imports the sessions already stored on the machine while live observation continues. It
+needs an ingester in archival mode: against any other one the observer logs `backfill_refused` and
+only observes. The import covers every format the parser reads: Claude Code, Codex, Pi, OpenCode,
+Antigravity CLI, Cursor, Copilot, Gemini, Grok, Grokbot, Dsh, Muse and T3 Code, with their archived,
+compressed, forked and subagent sessions. It reads the standard storage locations and the
+harnesses' own environment variables; the directory flags above apply to live observation only.
+
+Imported sessions keep their original times. They add history, tokens and cost, and do not appear in
+live views, raise attention, or request summaries. A session that is running stays live.
+
+Progress is saved per database in XDG_CACHE_HOME/agent-status/observer-backfill.json. A restart, an
+ingester outage or a lost connection resumes the import, and later starts read only sessions that
+changed. Deleting the file is safe: everything is read again and nothing is stored twice.
+
+`backfill_finished` reports sessions `imported`, `empty` and `failed`; `backfill_read` reports those
+`skipped` as unchanged, `unreadable_records` and `oversized_records` (over 64 MiB, which no ingester
+accepts). Each failure logs its harness and session ID, never
+its content, and is tried again at the next start.
 
 ## Logging
 

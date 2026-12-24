@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 11:01
-last_modified: 2026-11-29 11:59
+last_modified: 2026-12-23 19:20
 status: current
 ---
 
@@ -17,6 +17,7 @@ status: current
 - Keep discovery and transcript behavior in agent-watcher; observer owns environment identity, Git metadata, and acknowledged WebSocket delivery.
 - Hold capacity for every unacknowledged frame, including disconnected frames. Reconnect preserves serialized bytes and sequence numbers. Invoke checkpoint callbacks in sequence order outside the shipper lock.
 - Keep pending transcript checkpoints durable only after all events for each line are acknowledged. Join and flush watcher workers before stopping transport on shutdown.
+- Import stored sessions only into the database that announced archival mode on the current connection. Mark every frame historical, bound imported frames apart from live ones, and record a session as done only after the ingester stored all of it. Never log its content.
 - Pass path configuration directly rather than mutating environment variables. Treat harness databases and transcripts as read-only.
 - Use native cancellation to kill and reap owned Git children. Do not contact Git remotes when resolving metadata.
 - Keep origin-less project identities unique by canonical local root. Do not collapse different projects by basename.

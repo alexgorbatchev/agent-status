@@ -1,4 +1,5 @@
 use crate::{
+    backfill,
     config::Paths,
     git::Resolver,
     shipper::{self, Shipper},
@@ -59,6 +60,7 @@ pub async fn run(
     cancel: &CancellationToken,
     mut watcher: Config,
     shipper_config: shipper::Config,
+    backfill: Option<backfill::Options>,
 ) -> Result<(), Error> {
     if cancel.is_cancelled() {
         return Ok(());
@@ -77,6 +79,7 @@ pub async fn run(
     let resolver = Arc::new(Resolver::default());
     let handler: Handler = Arc::new({
         let shipper = shipper.clone();
+        let environment = environment.clone();
         move |cancel, event, acknowledgement| {
             let shipper = shipper.clone();
             let resolver = resolver.clone();
@@ -93,20 +96,30 @@ pub async fn run(
     });
     let watcher_cancel = cancel.child_token();
     let transport_cancel = CancellationToken::new();
+    let importing = backfill.map(|options| {
+        let (cancel, shipper) = (watcher_cancel.clone(), shipper.clone());
+        tokio::spawn(async move { backfill::run(&cancel, shipper, environment, options).await })
+    });
     let watching = agent_watcher::run(&watcher_cancel, watcher, handler);
     let shipping = shipper.run(&transport_cancel);
     tokio::pin!(watching, shipping);
-    tokio::select! {
+    let result = tokio::select! {
         result = &mut watching => {
             shipper.stop();
-            shipping.await?;
-            result.map_err(Error::Watcher)
+            let shipped = shipping.await;
+            result.map_err(Error::Watcher).and(shipped.map_err(Into::into))
         },
         result = &mut shipping => {
             watcher_cancel.cancel();
             let watched = watching.await;
-            result?;
-            watched.map_err(Error::Watcher)
+            result.map_err(Into::into).and(watched.map_err(Error::Watcher))
         },
+    };
+    watcher_cancel.cancel();
+    if let Some(importing) = importing
+        && let Err(error) = importing.await
+    {
+        tracing::error!(action = "backfill_failed", %error);
     }
+    result
 }

@@ -1,5 +1,5 @@
 use agent_common::types::{EnvironmentInfo, IngesterMessage, ObserverMessage, TelemetryFrame};
-use agent_observer::shipper::{Config, Shipper};
+use agent_observer::shipper::{Archive, Config, Error, Shipper};
 use agent_watcher::Acknowledgement;
 use futures_util::{SinkExt, StreamExt};
 use std::{
@@ -338,4 +338,168 @@ fn invalid_connection_settings_are_rejected_before_network_access() {
     assert!(Shipper::new(cfg.clone()).is_err());
     cfg.buffer_size = 0;
     assert!(Shipper::new(cfg).is_ok());
+}
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+
+/// Accepts a connection as an ingester that keeps an archive in `database`, or keeps none.
+#[allow(clippy::result_large_err)]
+async fn accept(listener: &TcpListener, database: Option<&'static str>) -> Socket {
+    let (socket, _) = listener.accept().await.unwrap();
+    let mut socket = tokio_tungstenite::accept_hdr_async(
+        socket,
+        |_: &tokio_tungstenite::tungstenite::handshake::server::Request,
+         mut response: tokio_tungstenite::tungstenite::handshake::server::Response| {
+            let headers = response.headers_mut();
+            let mode = if database.is_some() {
+                "archival"
+            } else {
+                "observation"
+            };
+            headers.insert("agent-status-retention", mode.parse().unwrap());
+            let id = database.unwrap_or("other");
+            headers.insert("agent-status-database", id.parse().unwrap());
+            Ok(response)
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(next(&mut socket).await.kind, "hello");
+    socket
+}
+
+/// The next message other than a heartbeat after the first hello.
+async fn next(socket: &mut Socket) -> ObserverMessage {
+    loop {
+        let message = timeout(Duration::from_secs(3), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        if let Ok(text) = message.to_text()
+            && let Ok(message) = serde_json::from_str::<ObserverMessage>(text)
+            && (message.kind != "hello"
+                || message.environment.as_ref().unwrap().last_heartbeat_at == 0)
+        {
+            return message;
+        }
+    }
+}
+
+async fn reply(socket: &mut Socket, text: &str) {
+    socket.send(Message::Text(text.into())).await.unwrap();
+}
+
+fn sequences(message: &ObserverMessage) -> Vec<i64> {
+    message.frames.iter().map(|frame| frame.seq).collect()
+}
+
+#[tokio::test]
+async fn history_is_bounded_apart_from_live_events_and_reports_what_was_stored() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cfg = config(format!("ws://{}/ws/ingest", listener.local_addr().unwrap()));
+    let shipper = Arc::new(Shipper::new(cfg).unwrap());
+    let cancel = CancellationToken::new();
+    let history = |database: &'static str, bytes: usize| {
+        let (shipper, cancel) = (shipper.clone(), cancel.clone());
+        async move {
+            let frames = vec![frame(), frame()];
+            timeout(
+                Duration::from_millis(100),
+                shipper.enqueue_history(&cancel, database, frames, bytes),
+            )
+            .await
+        }
+    };
+    // Nothing is known about the ingester yet.
+    assert!(matches!(
+        history("first", 1).await,
+        Ok(Err(Error::ArchiveChanged))
+    ));
+    let mut archive = shipper.archive();
+    let runner = tokio::spawn({
+        let (shipper, cancel) = (shipper.clone(), cancel.clone());
+        async move { shipper.run(&cancel).await }
+    });
+    let mut socket = accept(&listener, Some("first")).await;
+    archive.changed().await.unwrap();
+    assert_eq!(*archive.borrow_and_update(), Archive::Open("first".into()));
+
+    let mut stored = Vec::new();
+    for _ in 0..4 {
+        stored.push(history("first", 1).await.unwrap().unwrap());
+    }
+    assert!(
+        history("first", 1).await.is_err(),
+        "only a few batches wait"
+    );
+    // Live events have room of their own and follow only the history already sent.
+    shipper.enqueue(&cancel, frame(), None).await.unwrap();
+    for expected in [vec![1, 2], vec![3, 4], vec![5, 6], vec![7, 8], vec![9]] {
+        assert_eq!(sequences(&next(&mut socket).await), expected);
+    }
+    reply(
+        &mut socket,
+        r#"{"type":"error","code":"identity","rejected":2}"#,
+    )
+    .await;
+    reply(&mut socket, r#"{"type":"ack","upTo":4}"#).await;
+    let mut stored = stored.into_iter();
+    assert!(!stored.next().unwrap().await.unwrap());
+    assert!(stored.next().unwrap().await.unwrap());
+
+    // Large batches use up the room of several small ones.
+    let _large = history("first", 8 << 20).await.unwrap().unwrap();
+    assert!(history("first", 1).await.is_err());
+    assert_eq!(sequences(&next(&mut socket).await), [10, 11]);
+    drop(socket);
+
+    // The same database continues where it was, even if it stored more than it acknowledged.
+    let mut socket = accept(&listener, Some("first")).await;
+    assert_eq!(sequences(&next(&mut socket).await), [5, 6]);
+    reply(&mut socket, r#"{"type":"ack","upTo":8}"#).await;
+    assert!(stored.next().unwrap().await.unwrap());
+    assert!(stored.next().unwrap().await.unwrap());
+    drop(socket);
+
+    // Another one gets the live events, and none of the history that was meant for the first.
+    let mut socket = accept(&listener, None).await;
+    assert_eq!(sequences(&next(&mut socket).await), [9]);
+    archive.changed().await.unwrap();
+    assert_eq!(*archive.borrow_and_update(), Archive::Refused);
+    assert!(matches!(
+        history("first", 1).await,
+        Ok(Err(Error::ArchiveChanged))
+    ));
+    reply(&mut socket, r#"{"type":"ack","upTo":9}"#).await;
+    timeout(Duration::from_secs(2), async {
+        while shipper.unacked_count() > 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    cancel.cancel();
+    runner.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn an_acknowledgement_beyond_everything_sent_reconnects() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cfg = config(format!("ws://{}/ws/ingest", listener.local_addr().unwrap()));
+    let shipper = Arc::new(Shipper::new(cfg).unwrap());
+    let cancel = CancellationToken::new();
+    shipper.enqueue(&cancel, frame(), None).await.unwrap();
+    let runner = tokio::spawn({
+        let (shipper, cancel) = (shipper.clone(), cancel.clone());
+        async move { shipper.run(&cancel).await }
+    });
+    for _ in 0..2 {
+        let mut socket = accept(&listener, None).await;
+        assert_eq!(sequences(&next(&mut socket).await), [1]);
+        reply(&mut socket, r#"{"type":"ack","upTo":2}"#).await;
+    }
+    assert_eq!(shipper.unacked_count(), 1);
+    cancel.cancel();
+    runner.await.unwrap().unwrap();
 }

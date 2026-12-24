@@ -64,6 +64,8 @@ Set `AGENT_STATUS_TOKEN` to a private ingester operator token. `AGENT_STATUS_ING
 
 To keep all history, set `AGENT_STATUS_RETENTION_MODE=archival`. The default, `observation`, deletes telemetry after 48 hours and idle agents after 30 days. The database remembers `archival` if the variable is later missing. Explicitly setting `observation` on an archive permanently deletes its old history within an hour, so back up `/data` first.
 
+An archive can also take in the sessions from before you installed Agent Status. Start each observer with `--backfill` or `AGENT_STATUS_BACKFILL=1`. It imports everything stored on that machine in the background and resumes after interruptions.
+
 For a local run, bind the ports to loopback and set `AGENT_STATUS_TOKEN` in your shell before starting the backend.
 
 ```sh

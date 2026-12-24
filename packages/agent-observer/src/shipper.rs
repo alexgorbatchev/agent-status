@@ -3,7 +3,7 @@ use crate::focus;
 use agent_common::{
     focus::MAX_MESSAGE_BYTES,
     local_focus::LocalFocus,
-    types::{EnvironmentInfo, IngesterMessage, ObserverMessage, TelemetryFrame},
+    types::{EnvironmentInfo, IngesterMessage, ObserverMessage, Retention, TelemetryFrame},
 };
 use agent_watcher::Acknowledgement;
 use backoff::{ExponentialBackoff, ExponentialBackoffBuilder, backoff::Backoff};
@@ -20,15 +20,44 @@ use std::{
 };
 use tokio::{
     net::TcpStream,
-    sync::{Notify, OwnedSemaphorePermit, Semaphore},
+    sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch},
     time::{Instant, interval_at, sleep},
 };
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
-    tungstenite::{self, Message, client::IntoClientRequest},
+    tungstenite::{self, Message, Utf8Bytes, client::IntoClientRequest, http::HeaderMap},
 };
 use tokio_util::sync::CancellationToken;
 use url::Url;
+
+/// Unacknowledged history in MiB. Live events wait only for the history sent before them, and a
+/// batch costs a quarter at least, so that is a few batches.
+const HISTORY_CAPACITY: u32 = 16;
+const MIN_BATCH_COST: u32 = HISTORY_CAPACITY / 4;
+
+/// Whether the ingester accepts history that observation would delete again.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Archive {
+    /// Not connected yet.
+    Unknown,
+    /// It expires history, or it is too old to import any.
+    Refused,
+    /// It keeps history in the database with this ID.
+    Open(String),
+}
+
+impl Archive {
+    fn from_headers(headers: &HeaderMap) -> Self {
+        let value = |name| headers.get(name).and_then(|value| value.to_str().ok());
+        match (
+            value(Retention::HEADER).map(str::parse),
+            value(Retention::DATABASE_HEADER),
+        ) {
+            (Some(Ok(Retention::Archival)), Some(database)) => Self::Open(database.into()),
+            _ => Self::Refused,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Config {
@@ -79,6 +108,8 @@ pub enum Error {
     InvalidAcknowledgement,
     #[error("saving acknowledged transcript checkpoint failed")]
     Checkpoint(#[source] io::Error),
+    #[error("ingester no longer accepts this import")]
+    ArchiveChanged,
     #[error("telemetry sequence exhausted")]
     SequenceExhausted,
 }
@@ -90,8 +121,11 @@ impl From<tungstenite::Error> for Error {
 }
 
 struct Pending {
-    payload: String,
+    /// Shared with the socket: one tool result can take tens of megabytes.
+    payload: Utf8Bytes,
     acknowledgement: Option<Acknowledgement>,
+    /// Set for history. Reports whether the ingester stored the batch.
+    stored: Option<oneshot::Sender<bool>>,
     _permit: OwnedSemaphorePermit,
 }
 
@@ -99,6 +133,8 @@ struct Pending {
 struct State {
     last_sequence: i64,
     last_acknowledged: i64,
+    /// Over all connections: the ingester can acknowledge what an earlier one delivered.
+    last_sent: i64,
     pending: BTreeMap<i64, Pending>,
 }
 
@@ -107,6 +143,8 @@ pub struct Shipper {
     local_focus: Option<LocalFocus>,
     state: Mutex<State>,
     capacity: Arc<Semaphore>,
+    history: Arc<Semaphore>,
+    archive: watch::Sender<Archive>,
     incoming: Notify,
     stop: CancellationToken,
     running: AtomicBool,
@@ -140,6 +178,8 @@ impl Shipper {
         }
         Ok(Self {
             capacity: Arc::new(Semaphore::new(config.buffer_size)),
+            history: Arc::new(Semaphore::new(HISTORY_CAPACITY as usize)),
+            archive: watch::Sender::new(Archive::Unknown),
             config,
             local_focus: None,
             state: Mutex::new(State::default()),
@@ -177,12 +217,13 @@ impl Shipper {
             frames: vec![frame],
             ..Default::default()
         };
-        let payload = serde_json::to_string(&message)?;
+        let payload = serde_json::to_string(&message)?.into();
         state.pending.insert(
             seq,
             Pending {
                 payload,
                 acknowledgement,
+                stored: None,
                 _permit: permit,
             },
         );
@@ -190,6 +231,69 @@ impl Shipper {
         drop(state);
         self.incoming.notify_one();
         Ok(seq)
+    }
+
+    pub fn archive(&self) -> watch::Receiver<Archive> {
+        self.archive.subscribe()
+    }
+
+    /// Queues one batch of a stored session for `database`. The result tells whether the ingester
+    /// stored it, and closes when the ingester stops accepting this import.
+    pub async fn enqueue_history(
+        &self,
+        cancel: &CancellationToken,
+        database: &str,
+        mut frames: Vec<TelemetryFrame>,
+        bytes: usize,
+    ) -> Result<oneshot::Receiver<bool>, Error> {
+        let cost = u32::try_from(bytes >> 20)
+            .unwrap_or(u32::MAX)
+            .clamp(MIN_BATCH_COST, HISTORY_CAPACITY);
+        let permit = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(Error::Cancelled),
+            _ = self.stop.cancelled() => return Err(Error::Stopped),
+            permit = self.history.clone().acquire_many_owned(cost) => permit.map_err(|_| Error::Stopped)?,
+        };
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Checked under the lock that a change of archive also takes.
+        if !matches!(&*self.archive.borrow(), Archive::Open(open) if open == database) {
+            return Err(Error::ArchiveChanged);
+        }
+        let mut seq = state.last_sequence;
+        for frame in &mut frames {
+            seq = seq.checked_add(1).ok_or(Error::SequenceExhausted)?;
+            frame.seq = seq;
+        }
+        let payload = serde_json::to_string(&ObserverMessage {
+            kind: "frames".into(),
+            frames,
+            ..Default::default()
+        })?
+        .into();
+        let (stored, result) = oneshot::channel();
+        state.pending.insert(
+            seq,
+            Pending {
+                payload,
+                acknowledgement: None,
+                stored: Some(stored),
+                _permit: permit,
+            },
+        );
+        state.last_sequence = seq;
+        drop(state);
+        self.incoming.notify_one();
+        Ok(result)
+    }
+
+    /// Drops history meant for another database, or for one that would now delete it.
+    fn set_archive(&self, archive: Archive) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if *self.archive.borrow() != archive {
+            state.pending.retain(|_, item| item.stored.is_none());
+            self.archive.send_replace(archive);
+        }
     }
 
     pub fn unacked_count(&self) -> usize {
@@ -264,11 +368,12 @@ impl Shipper {
                     .map_err(Error::Request)?,
             );
         }
-        let (mut socket, _) = tokio::select! {
+        let (mut socket, response) = tokio::select! {
             _ = cancel.cancelled() => return Err(Error::Cancelled),
             _ = self.stop.cancelled() => return Err(Error::Stopped),
             result = connect_async(request) => result?,
         };
+        self.set_archive(Archive::from_headers(response.headers()));
         self.send(cancel, &mut socket, self.hello(false)?).await?;
         tracing::info!(action = "ingester_connected");
         let mut heartbeat = interval_at(
@@ -285,14 +390,18 @@ impl Shipper {
         let mut sent_up_to = 0;
         let mut focus = focus::Connection::new(self.local_focus.as_ref(), cancel);
         loop {
-            let next = self
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .pending
-                .range((Excluded(sent_up_to), Unbounded))
-                .next()
-                .map(|(&seq, item)| (seq, item.payload.clone()));
+            let next = {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                let next = state
+                    .pending
+                    .range((Excluded(sent_up_to), Unbounded))
+                    .next()
+                    .map(|(&seq, item)| (seq, item.payload.clone()));
+                if let Some((seq, _)) = &next {
+                    state.last_sent = state.last_sent.max(*seq);
+                }
+                next
+            };
             if let Some((seq, payload)) = next {
                 self.send(cancel, &mut socket, payload).await?;
                 sent_up_to = seq;
@@ -307,9 +416,12 @@ impl Shipper {
                             && let Ok(message) = serde_json::from_str::<IngesterMessage>(&text)
                         {
                             if message.kind == "ack" {
-                                if message.up_to > sent_up_to { return Err(Error::InvalidAcknowledgement); }
+                                if message.up_to > self.state.lock().unwrap_or_else(|e| e.into_inner()).last_sent { return Err(Error::InvalidAcknowledgement); }
                                 if !healthy { backoff.reset(); healthy = true; }
                                 self.acknowledge(message.up_to)?;
+                            } else if message.kind == "error" {
+                                tracing::warn!(action = "ingester_refused", code = message.code, error = message.message);
+                                self.reject(message.rejected);
                             } else if let Some(response) = focus.receive(message) {
                                 self.send(cancel, &mut socket, serde_json::to_string(&response)?).await?;
                             }
@@ -357,12 +469,23 @@ impl Shipper {
         &self,
         cancel: &CancellationToken,
         socket: &mut WebSocketStream<MaybeTlsStream<TcpStream>>,
-        payload: String,
+        payload: impl Into<Utf8Bytes>,
     ) -> Result<(), Error> {
         tokio::select! {
             _ = cancel.cancelled() => Err(Error::Cancelled),
             _ = self.stop.cancelled() => Err(Error::Stopped),
             result = socket.send(Message::Text(payload.into())) => result.map_err(Into::into),
+        }
+    }
+
+    /// Reports history that the ingester refuses, which a later acknowledgement would hide.
+    fn reject(&self, last: i64) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(item) = state.pending.get_mut(&last)
+            && let Some(stored) = item.stored.take()
+        {
+            let _ = stored.send(false);
+            state.pending.remove(&last);
         }
     }
 
@@ -383,7 +506,9 @@ impl Shipper {
                 acknowledgement.acknowledge().map_err(Error::Checkpoint)?;
             }
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            state.pending.remove(&seq);
+            if let Some(stored) = state.pending.remove(&seq).and_then(|item| item.stored) {
+                let _ = stored.send(true);
+            }
             state.last_acknowledged = seq;
         }
         Ok(())

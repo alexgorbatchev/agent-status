@@ -64,7 +64,7 @@ async fn watcher_events_ship_with_workspace_metadata_and_acknowledged_cursors_fl
     let cancel = CancellationToken::new();
     let worker = tokio::spawn({
         let c = cancel.clone();
-        async move { runtime::run(&c, cfg, ship_cfg).await }
+        async move { runtime::run(&c, cfg, ship_cfg, None).await }
     });
     let (finished_tx, finished_rx) = oneshot::channel();
     let server = tokio::spawn(async move {
@@ -146,7 +146,7 @@ async fn pre_cancelled_observer_returns_without_creating_state() {
         "ws://127.0.0.1:1/ws/ingest".parse().unwrap(),
         EnvironmentInfo::default(),
     );
-    runtime::run(&cancel, Config::default(), ship_cfg)
+    runtime::run(&cancel, Config::default(), ship_cfg, None)
         .await
         .unwrap();
 }
@@ -169,7 +169,7 @@ async fn initialization_failure_joins_transport_and_returns_watcher_error() {
     assert!(
         timeout(
             Duration::from_secs(1),
-            runtime::run(&CancellationToken::new(), cfg, ship_cfg)
+            runtime::run(&CancellationToken::new(), cfg, ship_cfg, None)
         )
         .await
         .unwrap()

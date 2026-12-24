@@ -1,5 +1,6 @@
 //! Offline command parsing, followed by an explicitly cancellable daemon lifecycle.
 use crate::{
+    backfill,
     config::{Identity, Paths, resolve_label},
     runtime, shipper,
 };
@@ -29,6 +30,7 @@ pub struct Options {
     pub token: String,
     pub environment_label: String,
     pub watcher: agent_watcher::Config,
+    pub is_backfill: bool,
     pub log_level: String,
     pub log_file: PathBuf,
     pub log_dir: PathBuf,
@@ -135,6 +137,18 @@ pub fn command(mode: Mode) -> Command {
         );
     }
     root = root
+        .arg(
+            Arg::new("backfill")
+                .long("backfill")
+                .value_parser(clap::value_parser!(bool))
+                .num_args(0..=1)
+                .require_equals(true)
+                .default_value("false")
+                .default_missing_value("true")
+                .help(
+                    "Import the sessions stored on this machine, if the ingester keeps an archive",
+                ),
+        )
         .arg(
             Arg::new("log-level")
                 .long("log-level")
@@ -249,6 +263,22 @@ pub fn parse_with_env(
             .expect("URL default")
             .clone()
     };
+    let is_backfill = match lookup("AGENT_STATUS_BACKFILL").filter(|value| !value.is_empty()) {
+        Some(value) if matches.value_source("backfill") != Some(ValueSource::CommandLine) => {
+            match value.as_str() {
+                "1" | "true" => true,
+                "0" | "false" => false,
+                _ => {
+                    return Err(clap::Error::raw(
+                        clap::error::ErrorKind::ValueValidation,
+                        "AGENT_STATUS_BACKFILL must be true, false, 1 or 0",
+                    )
+                    .into());
+                }
+            }
+        }
+        _ => *matches.get_one::<bool>("backfill").expect("bool default"),
+    };
     let claude = environment_default("claude-sessions-dir", "CLAUDE_SESSIONS_DIR");
     let watcher = agent_watcher::Config {
         scan_interval: *matches
@@ -286,6 +316,7 @@ pub fn parse_with_env(
         token: environment_default("token", "AGENT_STATUS_TOKEN"),
         environment_label: value("env"),
         watcher,
+        is_backfill,
         log_level: value("log-level"),
         log_file: value("log-file").into(),
         log_dir: value("log-dir").into(),
@@ -310,7 +341,10 @@ pub async fn observe(cancel: &CancellationToken, options: Options) -> Result<(),
     tracing::info!(env=%environment.label, env_id=%environment.id, "observer_starting");
     let mut shipper = shipper::Config::new(options.ingester_url, environment);
     shipper.bearer_token = options.token;
-    let result = runtime::run(cancel, options.watcher, shipper).await;
+    let backfill = options
+        .is_backfill
+        .then(|| backfill::Options::new(paths.observer_cache("observer-backfill.json")));
+    let result = runtime::run(cancel, options.watcher, shipper, backfill).await;
     tracing::info!("observer_shutting_down");
     result.map_err(Into::into)
 }
