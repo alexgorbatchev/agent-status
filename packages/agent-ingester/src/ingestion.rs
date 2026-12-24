@@ -572,6 +572,15 @@ impl Ingestion {
                     write::save_linked_session(&tx, &outcome.agent.id, session, work)?;
                 }
                 write::record_event(&tx, &frame, &contribution)?;
+                if let Some(old) = stored.and_then(|stored| stored.native_session)
+                    && frame.data.native_session.as_ref() != Some(&old)
+                    && write::drop_unused_link(&tx, &outcome.agent.id, &old)?
+                {
+                    outcome
+                        .agent
+                        .linked_sessions
+                        .retain(|session| *session != old);
+                }
                 if is_new_session {
                     // T3 Code threads that arrived first counted this session's work themselves.
                     for (id, mut work) in

@@ -135,6 +135,24 @@ pub fn save_linked_session(
     Ok(())
 }
 
+/// Forgets a link that no stored event has any more.
+pub fn drop_unused_link(
+    tx: &Transaction<'_>,
+    agent: &str,
+    session: &NativeSession,
+) -> Result<bool> {
+    Ok(tx.execute(
+        "DELETE FROM linked_sessions WHERE agent_id=?1 AND harness=?2 AND session_id=?3
+        AND NOT EXISTS(SELECT 1 FROM event_sources WHERE agent_id=?1 AND native_session_json=?4)",
+        params![
+            agent,
+            session.harness.as_str(),
+            session.session_id,
+            serde_json::to_string(session)?
+        ],
+    )? > 0)
+}
+
 /// Stores an event, or replaces the stored event of an earlier revision of its source.
 /// Callers skip duplicates with [`read::event_source`] before changing any state.
 pub fn record_event(
