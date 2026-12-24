@@ -295,6 +295,37 @@ impl Classifier {
         }
         Outcome { agent, summary }
     }
+    /// Adds an event's tokens and subagent without touching live state. The environment that
+    /// supplied it is not the one running the session.
+    pub(crate) fn add_history(
+        &mut self,
+        mut agent: AgentState,
+        frame: &TelemetryFrame,
+        seen: &[String],
+    ) -> Outcome {
+        add_usage(&mut agent.activity, &frame.data, &self.pricing);
+        let mut known: BTreeSet<_> = seen.iter().cloned().collect();
+        let context = self.contexts.get_mut(&agent.id);
+        if let Some(context) = &context {
+            known.extend(context.seen.iter().cloned());
+        }
+        known.extend(frame.subagent_id.clone().filter(|id| !id.is_empty()));
+        agent.activity.subagent_count = agent
+            .activity
+            .subagent_count
+            .max(known.len().min(i64::MAX as usize) as i64);
+        // Timers save the in-memory copy, so it needs the new totals too.
+        if let Some(context) = context {
+            context.root.usage = agent.activity.usage.clone();
+            context.root.cost = agent.activity.cost.clone();
+            context.root.subagent_count = agent.activity.subagent_count;
+            context.seen = known;
+        }
+        Outcome {
+            agent,
+            summary: None,
+        }
+    }
     /// Whether the next frame continues in-memory state rather than restoring it.
     pub fn tracks(&self, id: &str) -> bool {
         self.contexts.contains_key(id)
@@ -354,7 +385,7 @@ fn new_agent(frame: &TelemetryFrame, now: i64) -> AgentState {
         ..Default::default()
     }
 }
-fn run(frame: &TelemetryFrame, now: i64) -> RunInfo {
+pub(crate) fn run(frame: &TelemetryFrame, now: i64) -> RunInfo {
     RunInfo {
         id: format!("{}:{}:{now}", frame.agent_id, frame.pid),
         pid: frame.pid,
@@ -386,6 +417,9 @@ fn update_metrics(agent: &mut AgentState, frame: &TelemetryFrame, is_sub: bool, 
             a.title = title.into();
         }
     }
+    add_usage(a, data, pricing);
+}
+fn add_usage(a: &mut AgentActivity, data: &EventData, pricing: &Engine) {
     if let Some(u) = &data.usage {
         a.usage.input = a.usage.input.saturating_add(u.input);
         a.usage.output = a.usage.output.saturating_add(u.output);

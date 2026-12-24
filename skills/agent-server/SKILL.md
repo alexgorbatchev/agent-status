@@ -4,7 +4,7 @@ description: Use when operating agent-server to serve Agent Status queries and l
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 13:35
-  last_modified: 2026-12-23 15:38
+  last_modified: 2026-12-23 16:52
   status: current
 ---
 
@@ -57,6 +57,8 @@ Encode an agent ID as one path component.
 
 - Status, projects, agents and stream snapshots cover agents updated in the last 30 days, and total
   spend covers the same agents. Older ones in an archive stay readable by ID.
+- An agent's `sourceEnvironments` lists every environment that supplied the session, and
+  `environment` is the one running it last. The `environment` filter matches any of them.
 - Agents filter by `project`, `environment`, `lifecycle`, `activity` and `hidden=true|false`.
 - Logs take positive `limit` (default 100, maximum 1000), positive `before` event ID, and `subagent`
   (empty selects top-level events).

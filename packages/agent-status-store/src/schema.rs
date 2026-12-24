@@ -4,7 +4,7 @@ use agent_common::{types::TelemetryFrame, usage};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::HashSet;
 
-pub const VERSION: i64 = 16;
+pub const VERSION: i64 = 17;
 
 pub fn migrate(db: &mut Connection) -> Result<()> {
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -62,6 +62,7 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
             )?,
             7 => add_columns(
                 &tx,
+                "agents",
                 &[
                     ("rate_limit_reset_at", "INTEGER"),
                     ("retry_after_seconds", "INTEGER"),
@@ -69,6 +70,7 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
             )?,
             8 => add_columns(
                 &tx,
+                "agents",
                 &[
                     ("has_unseen_completion", "INTEGER NOT NULL DEFAULT 0"),
                     ("completed_at", "INTEGER"),
@@ -106,6 +108,10 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
                 ) WITHOUT ROWID;
                 CREATE INDEX IF NOT EXISTS idx_events_agent ON telemetry_events(agent_id, id);",
             )?,
+            17 => {
+                add_columns(&tx, "event_sources", &[("updated_at", "INTEGER")])?;
+                tx.execute_batch(include_str!("sql/v17.sql"))?;
+            }
             _ => unreachable!("every version in the bounded migration sequence is implemented"),
         }
         tx.pragma_update(None, "user_version", next)?;
@@ -114,16 +120,16 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-fn add_columns(tx: &Transaction<'_>, columns: &[(&str, &str)]) -> Result<()> {
+fn add_columns(tx: &Transaction<'_>, table: &str, columns: &[(&str, &str)]) -> Result<()> {
     let existing: HashSet<String> = tx
-        .prepare("PRAGMA table_info(agents)")?
+        .prepare(&format!("PRAGMA table_info({table})"))?
         .query_map([], |row| row.get(1))?
         .collect::<std::result::Result<_, _>>()?;
     // Both identifiers and declarations come exclusively from the static migration list.
     for &(name, declaration) in columns {
         if !existing.contains(name) {
             tx.execute_batch(&format!(
-                "ALTER TABLE agents ADD COLUMN {name} {declaration}"
+                "ALTER TABLE {table} ADD COLUMN {name} {declaration}"
             ))?;
         }
     }

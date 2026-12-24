@@ -41,6 +41,7 @@ fn fixture() -> AgentState {
             }),
             ..Default::default()
         },
+        source_environments: vec!["env".into()],
         ..Default::default()
     }
 }
@@ -632,6 +633,7 @@ fn a_new_revision_replaces_its_event_and_old_revisions_stay_recognized() {
             }
             .into(),
             revision: revision.map(Into::into),
+            updated_at: None,
         }),
         ..Default::default()
     };

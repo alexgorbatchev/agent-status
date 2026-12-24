@@ -266,3 +266,20 @@ fn every_harness_the_parser_reads_has_a_named_type() {
         assert_eq!(parsed.as_str(), name);
     }
 }
+
+#[test]
+fn only_session_ids_that_cannot_repeat_are_global() {
+    use agent_common::types::{HarnessType, is_global_session_id};
+    let global = |harness: &HarnessType, id: &str| is_global_session_id(harness, id);
+    let uuid = "0199c0de-1111-7222-8333-444455556666";
+    assert!(global(&HarnessType::Codex, uuid));
+    assert!(global(&HarnessType::T3Code, &format!("thread:{uuid}")));
+    assert!(global(
+        &HarnessType::Opencode,
+        "ses_12fad7a2bffeLm3nOpQrStUvWx"
+    ));
+    for id in ["", "42", "session", "ses_1", "deadbeef", "fix-login-page"] {
+        assert!(!global(&HarnessType::Opencode, id), "{id}");
+    }
+    assert!(!global(&HarnessType::Pi, "ses_12fad7a2bffeLm3nOpQrStUvWx"));
+}

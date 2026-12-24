@@ -335,6 +335,7 @@ async fn connections_racing_to_deliver_the_same_events_store_them_once() {
     sourced.source = Some(EventSource {
         id: "record".into(),
         revision: None,
+        updated_at: None,
     });
     let deliver = async |seq: i64, event: &TelemetryFrame| {
         let mut event = event.clone();

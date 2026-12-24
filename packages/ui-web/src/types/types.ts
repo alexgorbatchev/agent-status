@@ -111,7 +111,7 @@ export interface IAgentActivity {
 }
 
 export interface IAgentState {
-  id: string; // `${envId}:${harness}:${sessionId}`
+  id: string; // `${envId}:${harness}:${sessionId}`, naming the environment that supplied it first
   sessionId: string;
   harness: HarnessType;
   environment: IEnvironmentInfo;

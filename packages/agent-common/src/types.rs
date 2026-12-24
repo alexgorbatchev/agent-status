@@ -154,6 +154,9 @@ pub struct AgentState {
     pub is_hidden: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden_at: Option<i64>,
+    /// Every environment that supplied this session. `environment` is the one running it last.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub source_environments: Vec<String>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -194,6 +197,26 @@ pub struct TelemetryFrame {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<EventSource>,
 }
+/// Whether a session ID can only name one session anywhere, so copies on two machines are the
+/// same session. True for IDs holding a UUID and for OpenCode IDs. Shorter IDs may repeat.
+pub fn is_global_session_id(harness: &HarnessType, id: &str) -> bool {
+    if *harness == HarnessType::Opencode
+        && id
+            .strip_prefix("ses_")
+            .is_some_and(|rest| rest.len() >= 20 && rest.chars().all(|c| c.is_ascii_alphanumeric()))
+    {
+        return true;
+    }
+    let mut digits = 0;
+    id.chars().any(|c| {
+        if c.is_ascii_hexdigit() {
+            digits += 1;
+        } else if c != '-' {
+            digits = 0;
+        }
+        digits == 32
+    })
+}
 /// Identifies the native record behind an event within its harness session and subagent.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -202,6 +225,9 @@ pub struct EventSource {
     /// Changes when the harness edits the record in place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
+    /// When the harness last changed the record. Orders revisions from different copies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

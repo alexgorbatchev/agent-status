@@ -27,6 +27,8 @@
 - Daemon stdout is empty. Diagnostics go to stderr and, by default, rotating disk logs. `AGENT=1` selects compact output; displayed home paths fold to `~`. Metadata and orderly shutdown exit 0; argument, startup, runtime, and output errors exit 1.
 - SIGINT and SIGTERM stop accepting connections, cancel pending summaries, and join owned resources within a five-second shutdown deadline. Partially sent or unacknowledged telemetry remains replayable by observers.
 
+A session copied to another machine is stored once. Every machine that supplied it is recorded, and events only one copy has are added. The machine with the newest activity owns the live status and terminal focus. This applies to sessions identified by a UUID and to OpenCode sessions; other IDs can repeat, so those sessions stay separate. Copies stored before the upgrade are not merged.
+
 # Installation
 
 Download a published Linux binary from the [Agent Status releases](https://github.com/alexgorbatchev/agent-status/releases), or build the local executable at `bin/agent-ingester`.

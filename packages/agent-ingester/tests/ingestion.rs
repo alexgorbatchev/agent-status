@@ -337,6 +337,7 @@ fn sourced(seq: i64, event: &str, id: &str) -> TelemetryFrame {
     frame.source = Some(EventSource {
         id: id.into(),
         revision: None,
+        updated_at: None,
     });
     frame
 }
@@ -861,4 +862,245 @@ fn a_shell_command_does_not_disable_the_silence_timeout_of_a_dead_turn() {
         .unwrap();
     let settled = ingest.tick(1200).unwrap();
     assert_eq!(settled.updates[0].activity.activity, ActivityState::Idle);
+}
+
+const SHARED: &str = "0199c0de-1111-7222-8333-444455556666";
+
+/// A Codex event of a session that exists on several machines.
+fn copy(environment: &str, seq: i64, event: &str, id: &str, timestamp: i64) -> TelemetryFrame {
+    let mut frame = sourced(seq, event, id);
+    frame.env_id = environment.into();
+    frame.environment.id = environment.into();
+    frame.environment.label = environment.into();
+    frame.harness = HarnessType::Codex;
+    frame.session_id = SHARED.into();
+    frame.agent_id = format!("{environment}:codex:{SHARED}");
+    frame.pid = if environment == "laptop" { 12 } else { 34 };
+    frame.workspace.cwd = format!("/{environment}");
+    frame.timestamp = timestamp;
+    if matches!(event, "run_started" | "run_exited") {
+        frame.source = None;
+    }
+    if event == "turn_end" {
+        frame.data.stop_reason = Some("stop".into());
+        frame.data.usage = Some(TokenUsage {
+            input: 10,
+            ..Default::default()
+        });
+    }
+    frame
+}
+fn turn(environment: &str, seq: i64) -> Vec<TelemetryFrame> {
+    vec![
+        copy(environment, seq, "turn_start", "1", 1000),
+        copy(environment, seq + 1, "turn_end", "2", 1100),
+    ]
+}
+fn shared(ingest: &Ingestion) -> AgentState {
+    let agents = read::agents(ingest.connection(), &Default::default(), 1000).unwrap();
+    assert_eq!(agents.len(), 1, "{agents:?}");
+    agents.into_iter().next().unwrap()
+}
+fn history(ingest: &Ingestion) -> Vec<TelemetryFrame> {
+    read::events(ingest.connection(), &shared(ingest).id, 100, 0, None, 1000).unwrap()
+}
+
+#[test]
+fn a_session_copied_to_another_machine_has_one_history_and_two_sources() {
+    let mut ingest = ingester();
+    ingest
+        .process_frames("laptop", &turn("laptop", 1), 1100)
+        .unwrap();
+    let batch = ingest
+        .process_frames("server", &turn("server", 1), 1100)
+        .unwrap();
+    assert_eq!(batch.up_to, 2);
+    assert!(batch.updates.is_empty());
+    let agent = shared(&ingest);
+    assert_eq!(agent.environment.id, "laptop");
+    assert_eq!(agent.source_environments, ["laptop", "server"]);
+    assert_eq!(agent.activity.usage.input, 10);
+    assert_eq!(history(&ingest).len(), 2);
+    for environment in ["laptop", "server"] {
+        let filter = read::AgentFilter {
+            environment: Some(environment.into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            read::agents(ingest.connection(), &filter, 1000)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+}
+
+#[test]
+fn a_copy_that_continues_elsewhere_moves_the_live_session_and_adds_only_new_events() {
+    let mut ingest = ingester();
+    ingest
+        .process_frames("laptop", &turn("laptop", 1), 1100)
+        .unwrap();
+    ingest
+        .process_frames("laptop", &[copy("laptop", 3, "run_exited", "", 1200)], 1200)
+        .unwrap();
+    let mut frames = vec![copy("server", 1, "run_started", "", 1300)];
+    frames.extend(turn("server", 2));
+    frames.push(copy("server", 4, "turn_start", "3", 1400));
+    ingest.process_frames("server", &frames, 1400).unwrap();
+    let agent = shared(&ingest);
+    assert_eq!(agent.environment.id, "server");
+    assert_eq!(agent.workspace.cwd, "/server");
+    assert_eq!(agent.activity.lifecycle, LifecycleState::Running);
+    assert_eq!(agent.activity.activity, ActivityState::Busy);
+    assert_eq!(agent.activity.current_run.as_ref().unwrap().pid, 34);
+    assert_eq!(agent.activity.usage.input, 10);
+    let sourced = |ingest: &Ingestion| {
+        history(ingest)
+            .iter()
+            .filter(|event| event.data.content.is_some() && !event.event_type.starts_with("run_"))
+            .count()
+    };
+    assert_eq!(sourced(&ingest), 3);
+
+    // The first machine no longer runs it, so its process ending changes nothing.
+    ingest
+        .process_frames("laptop", &[copy("laptop", 4, "run_exited", "", 1500)], 1500)
+        .unwrap();
+    assert_eq!(shared(&ingest).activity.lifecycle, LifecycleState::Running);
+    // It takes the session back by continuing it.
+    ingest
+        .process_frames(
+            "laptop",
+            &[copy("laptop", 5, "turn_start", "4", 1600)],
+            1600,
+        )
+        .unwrap();
+    let agent = shared(&ingest);
+    assert_eq!(agent.environment.id, "laptop");
+    assert_eq!(agent.activity.current_run.as_ref().unwrap().pid, 12);
+    let open: i64 = ingest
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM runs WHERE ended_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(open, 1);
+}
+
+#[test]
+fn an_older_event_from_a_copy_joins_the_history_without_changing_live_state() {
+    let mut ingest = ingester();
+    let mut start = copy("laptop", 1, "turn_start", "5", 5000);
+    start.data.title = Some("Current".into());
+    ingest.process_frames("laptop", &[start], 5000).unwrap();
+    let before = shared(&ingest);
+    let mut old = copy("server", 1, "turn_end", "2", 1100);
+    old.subagent_id = Some("child".into());
+    old.data.title = Some("Old".into());
+    ingest.process_frames("server", &[old], 5000).unwrap();
+    let after = shared(&ingest);
+    assert_eq!(after.environment.id, "laptop");
+    assert_eq!(after.activity.usage.input, 10);
+    assert_eq!(after.activity.subagent_count, 1);
+    assert_eq!(after.activity.title, "Current");
+    assert_eq!(after.activity.activity, before.activity.activity);
+    assert_eq!(after.activity.updated_at, before.activity.updated_at);
+    assert_eq!(after.activity.current_run, before.activity.current_run);
+    assert_eq!(history(&ingest).len(), 2);
+    // A timer saves in-memory state and must keep the added tokens.
+    let settled = ingest.tick(5000 + 1800 * 1000).unwrap();
+    assert_eq!(settled.updates[0].activity.usage.input, 10);
+    assert_eq!(settled.updates[0].activity.subagent_count, 1);
+}
+
+#[test]
+fn a_running_session_ignores_a_copy_opened_elsewhere_until_the_copy_continues() {
+    let mut ingest = ingester();
+    ingest
+        .process_frames("laptop", &turn("laptop", 1), 1100)
+        .unwrap();
+    ingest
+        .process_frames(
+            "server",
+            &[copy("server", 1, "run_started", "", 1200)],
+            1200,
+        )
+        .unwrap();
+    assert_eq!(shared(&ingest).environment.id, "laptop");
+    // A machine that went away cannot report the end of its run.
+    let later = 1100 + 60_000;
+    ingest
+        .process_frames(
+            "server",
+            &[copy("server", 2, "run_started", "", later)],
+            later,
+        )
+        .unwrap();
+    assert_eq!(shared(&ingest).environment.id, "server");
+}
+
+#[test]
+fn an_older_copy_of_an_edited_record_does_not_replace_the_newer_one() {
+    let mut ingest = ingester();
+    let edited = |environment: &str, seq, revision: &str, updated_at| {
+        let mut frame = copy(environment, seq, "agent_message", "part", 1000);
+        let source = frame.source.as_mut().unwrap();
+        source.revision = Some(revision.into());
+        source.updated_at = Some(updated_at);
+        frame.data.content = Some(revision.into());
+        frame
+    };
+    ingest
+        .process_frames("laptop", &[edited("laptop", 1, "final", 900)], 1000)
+        .unwrap();
+    ingest
+        .process_frames("server", &[edited("server", 1, "draft", 800)], 1000)
+        .unwrap();
+    assert_eq!(history(&ingest)[0].data.content.as_deref(), Some("final"));
+    ingest
+        .process_frames("server", &[edited("server", 2, "newest", 950)], 1000)
+        .unwrap();
+    let events = history(&ingest);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].data.content.as_deref(), Some("newest"));
+}
+
+#[test]
+fn sessions_whose_ids_are_not_globally_unique_stay_separate() {
+    let mut ingest = ingester();
+    for environment in ["laptop", "server"] {
+        let mut frame = copy(environment, 1, "turn_start", "1", 1000);
+        frame.session_id = "42".into();
+        frame.agent_id = format!("{environment}:codex:42");
+        ingest.process_frames(environment, &[frame], 1000).unwrap();
+    }
+    let agents = read::agents(ingest.connection(), &Default::default(), 1000).unwrap();
+    assert_eq!(agents.len(), 2);
+    // Naming another environment's agent directly is still refused.
+    let mut foreign = copy("server", 2, "turn_start", "2", 1000);
+    foreign.session_id = "42".into();
+    foreign.agent_id = "laptop:codex:42".into();
+    assert!(ingest.process_frames("server", &[foreign], 1000).is_err());
+}
+
+#[test]
+fn a_failed_batch_from_a_copy_restores_the_shared_live_state() {
+    let mut ingest = ingester();
+    ingest
+        .process_frames("laptop", &turn("laptop", 1), 1100)
+        .unwrap();
+    let before = shared(&ingest);
+    ingest.connection().execute_batch("CREATE TRIGGER reject BEFORE INSERT ON observer_cursors WHEN NEW.environment_id='server' BEGIN SELECT RAISE(ABORT,'controlled failure'); END;").unwrap();
+    let next = [copy("server", 1, "turn_start", "3", 1400)];
+    assert!(ingest.process_frames("server", &next, 1400).is_err());
+    assert_eq!(shared(&ingest), before);
+    // The turn that ended before the failure still finishes on time.
+    let settled = ingest.tick(1000 + 20_000).unwrap();
+    assert_eq!(
+        settled.updates[0].activity.has_unseen_completion,
+        Some(true)
+    );
 }

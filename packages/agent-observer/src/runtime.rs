@@ -47,6 +47,7 @@ pub async fn telemetry_frame(
         source: event.source.map(|source| EventSource {
             id: source.id,
             revision: source.revision,
+            updated_at: source.updated_at,
         }),
         ..Default::default()
     })

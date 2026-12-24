@@ -43,6 +43,7 @@ pub fn retention(db: &Connection) -> Result<Option<Retention>> {
 
 const AGENT_QUERY: &str = "SELECT a.*,e.label AS env_label,e.hostname AS env_hostname,e.platform AS env_platform,
     e.user AS env_user,e.last_heartbeat_at AS env_heartbeat,
+    (SELECT json_group_array(environment_id) FROM agent_environments WHERE agent_id=a.id) AS source_environments,
     r.id AS run_id,r.pid AS run_pid,r.harness_version AS run_version,r.started_at AS run_started,r.ended_at AS run_ended
     FROM agents a JOIN environments e ON a.environment_id=e.id LEFT JOIN runs r ON a.current_run_id=r.id";
 
@@ -153,6 +154,7 @@ fn scan_agent(row: &Row<'_>, now: i64) -> Result<AgentState> {
         },
         is_hidden: row.get("is_hidden")?,
         hidden_at: row.get("hidden_at")?,
+        source_environments: serde_json::from_str(&row.get::<_, String>("source_environments")?)?,
     })
 }
 
@@ -178,14 +180,17 @@ pub fn agent(db: &Connection, id: &str, now: i64) -> Result<AgentState> {
 }
 
 pub fn agents(db: &Connection, filter: &AgentFilter, now: i64) -> Result<Vec<AgentState>> {
-    let mut where_clauses = Vec::new();
+    let mut where_clauses: Vec<String> = Vec::new();
     let mut values = Vec::new();
-    for (column, value) in [
-        ("a.project_id", filter.project.as_ref()),
-        ("a.environment_id", filter.environment.as_ref()),
+    for (clause, value) in [
+        ("a.project_id=?", filter.project.as_ref()),
+        (
+            "a.id IN (SELECT agent_id FROM agent_environments WHERE environment_id=?)",
+            filter.environment.as_ref(),
+        ),
     ] {
         if let Some(value) = value.filter(|s| !s.is_empty()) {
-            where_clauses.push(format!("{column}=?"));
+            where_clauses.push(clause.into());
             values.push(Value::Text(value.clone()));
         }
     }
@@ -303,10 +308,24 @@ pub fn distinct_subagents(db: &Connection, id: &str) -> Result<Vec<String>> {
         .query_map([id],|row|row.get(0))?.collect::<std::result::Result<_,_>>()?)
 }
 
+/// The agent that already holds a globally unique session, whichever environment supplied it.
+pub fn shared_session(db: &Connection, frame: &TelemetryFrame) -> Result<Option<String>> {
+    if !is_global_session_id(&frame.harness, &frame.session_id) {
+        return Ok(None);
+    }
+    Ok(db
+        .query_row(
+            "SELECT id FROM agents WHERE harness=? AND session_id=? ORDER BY updated_at DESC,id LIMIT 1",
+            [frame.harness.as_str(), &frame.session_id],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 /// The stored delivery of an event's source. It remains after the event itself expires.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredSource {
-    /// The frame's revision was already applied, whether or not it is still the latest.
+    /// The frame's revision was already applied, or another copy supplied a newer one.
     pub is_duplicate: bool,
     pub revision: Option<String>,
     pub event_id: i64,
@@ -323,6 +342,7 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
             "SELECT revision,event_id,usage_json,cost_usd,observations_json,
             revision IS ?4 OR EXISTS(SELECT 1 FROM superseded_revisions r WHERE r.agent_id=?1
                 AND r.subagent_id=?2 AND r.source_id=?3 AND r.revision=?4)
+                OR COALESCE(updated_at>?5,0)
             FROM event_sources WHERE agent_id=?1 AND subagent_id=?2 AND source_id=?3",
         )?
         .query_row(
@@ -330,7 +350,8 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
                 frame.agent_id,
                 frame.subagent_id.as_deref().unwrap_or_default(),
                 source.id,
-                source.revision
+                source.revision,
+                source.updated_at
             ],
             |row| {
                 Ok((

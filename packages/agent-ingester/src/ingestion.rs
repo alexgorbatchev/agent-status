@@ -1,6 +1,6 @@
 //! A single SQLite owner: acknowledged telemetry, classifier state, and usage share a commit boundary.
 use crate::{
-    classifier::{Classifier, Config, SummaryJob},
+    classifier::{self, Classifier, Config, SummaryJob},
     summarizer::SummaryResult,
 };
 use agent_common::{
@@ -80,6 +80,39 @@ impl FocusTarget {
 pub(crate) struct FocusGrant {
     pub target: FocusTarget,
     pub process_started_at: Option<i64>,
+}
+
+/// What the environment that sent a frame is to the session it belongs to.
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    /// It runs the session, or the session is new.
+    Owner,
+    /// It continues a copy of the session, so live state moves to it.
+    Successor,
+    /// It holds a copy with an event the shared history lacks.
+    Archive,
+    /// Its process lifecycle says nothing about the session's current run.
+    Ignored,
+}
+impl Role {
+    fn of_copy(agent: &AgentState, frame: &TelemetryFrame) -> Self {
+        let is_running =
+            agent.activity.lifecycle == LifecycleState::Running && !agent.environment.is_stale;
+        match frame.event_type.as_str() {
+            "run_exited" => Self::Ignored,
+            "run_started" if is_running => Self::Ignored,
+            "run_started" => Self::Successor,
+            _ if frame.timestamp >= agent.activity.updated_at => Self::Successor,
+            _ => Self::Archive,
+        }
+    }
+}
+fn find_agent(db: &Connection, id: &str, now: i64) -> Result<Option<AgentState>> {
+    match read::agent(db, id, now) {
+        Ok(agent) => Ok(Some(agent)),
+        Err(agent_status_store::Error::NotFound) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn total_cost(activity: &AgentActivity) -> f64 {
@@ -263,15 +296,7 @@ impl Ingestion {
                 return Err(Error::Sequence);
             }
         }
-        let checkpoints: BTreeMap<_, _> = frames
-            .iter()
-            .map(|frame| {
-                (
-                    frame.agent_id.clone(),
-                    self.classifier.checkpoint(&frame.agent_id),
-                )
-            })
-            .collect();
+        let mut checkpoints = BTreeMap::new();
         let result = (|| {
             let tx = self.db.transaction()?;
             let mut batch = Batch {
@@ -291,16 +316,43 @@ impl Ingestion {
                 // The ingestion connection's heartbeat is authoritative, not a transcript's event time.
                 frame.environment.last_heartbeat_at = clock;
                 frame.environment.is_stale = false;
-                let mut existing = match read::agent(&tx, &frame.agent_id, clock) {
-                    Ok(agent) => Some(agent),
-                    Err(agent_status_store::Error::NotFound) => None,
-                    Err(error) => return Err(error.into()),
-                };
-                if existing
-                    .as_ref()
-                    .is_some_and(|agent| agent.environment.id != environment)
+                let own_id = Session {
+                    session_id: frame.session_id.clone(),
+                    harness: frame.harness.clone(),
+                    pid: frame.pid,
+                }
+                .agent_id(environment);
+                let is_canonical = frame.agent_id == own_id;
+                let mut existing = find_agent(&tx, &frame.agent_id, clock)?;
+                if existing.is_none()
+                    && let Some(shared) = read::shared_session(&tx, &frame)?
                 {
-                    return Err(Error::Identity);
+                    existing = find_agent(&tx, &shared, clock)?;
+                    frame.agent_id = shared;
+                }
+                // A copied session changes the shared agent, not the one the frame names.
+                if !checkpoints.contains_key(&frame.agent_id) {
+                    checkpoints.insert(
+                        frame.agent_id.clone(),
+                        self.classifier.checkpoint(&frame.agent_id),
+                    );
+                }
+                let mut role = Role::Owner;
+                if let Some(agent) = &existing {
+                    if agent.environment.id != environment {
+                        if agent.session_id != frame.session_id
+                            || agent.harness != frame.harness
+                            || !is_global_session_id(&frame.harness, &frame.session_id)
+                        {
+                            return Err(Error::Identity);
+                        }
+                        role = Role::of_copy(agent, &frame);
+                    }
+                    write::add_session_source(&tx, &frame.agent_id, &frame.environment)?;
+                }
+                if role == Role::Ignored {
+                    batch.up_to = frame.seq;
+                    continue;
                 }
                 let stored = read::event_source(&tx, &frame)?;
                 if stored.as_ref().is_some_and(|stored| stored.is_duplicate) {
@@ -310,6 +362,15 @@ impl Ingestion {
                 }
                 if let (Some(agent), Some(stored)) = (&mut existing, &stored) {
                     withdraw(&mut agent.activity, &stored.contribution);
+                }
+                if role == Role::Successor
+                    && let Some(agent) = &mut existing
+                {
+                    write::release_session(&tx, &agent.id, clock)?;
+                    // `run_started` opens its own run.
+                    agent.activity.current_run = (frame.event_type != "run_started")
+                        .then(|| classifier::run(&frame, frame.timestamp));
+                    agent.activity.lifecycle = LifecycleState::Running;
                 }
                 let before = existing
                     .as_ref()
@@ -321,13 +382,19 @@ impl Ingestion {
                 } else {
                     read::distinct_subagents(&tx, &frame.agent_id)?
                 };
-                let outcome = self.classifier.process_event(
-                    existing,
-                    &frame,
-                    &seen,
-                    clock,
-                    read::is_repeated_prompt(&tx, &frame)?,
-                );
+                let outcome = if role == Role::Archive
+                    && let Some(agent) = existing
+                {
+                    self.classifier.add_history(agent, &frame, &seen)
+                } else {
+                    self.classifier.process_event(
+                        existing,
+                        &frame,
+                        &seen,
+                        clock,
+                        read::is_repeated_prompt(&tx, &frame)?,
+                    )
+                };
                 write::save_agent(&tx, &outcome.agent)?;
                 let contribution = contribution(&frame, &before, &outcome.agent.activity);
                 write::record_event(&tx, &frame, &contribution)?;
@@ -338,7 +405,8 @@ impl Ingestion {
                     && target.session.pid == frame.pid
                     && target.session.session_id == frame.session_id
                     && target.session.harness == frame.harness
-                    && target.agent_id == target.session.agent_id(environment)
+                    && is_canonical
+                    && target.environment == environment
                     && write::bind_focus_token(&tx, &target.agent_id, token)?
                 {
                     grants.insert(
@@ -378,12 +446,22 @@ impl Ingestion {
             if !seen.session.valid() || seen.process_started_at <= 0 {
                 continue;
             }
-            let id = seen.session.agent_id(environment);
-            let agent = match read::agent(&tx, &id, now) {
-                Ok(agent) => agent,
-                Err(agent_status_store::Error::NotFound) => continue,
-                Err(error) => return Err(error.into()),
-            };
+            let mut id = seen.session.agent_id(environment);
+            let mut agent = find_agent(&tx, &id, now)?;
+            if agent.is_none()
+                && let Some(shared) = read::shared_session(
+                    &tx,
+                    &TelemetryFrame {
+                        harness: seen.session.harness.clone(),
+                        session_id: seen.session.session_id.clone(),
+                        ..Default::default()
+                    },
+                )?
+            {
+                agent = find_agent(&tx, &shared, now)?;
+                id = shared;
+            }
+            let Some(agent) = agent else { continue };
             if let Some(target) = FocusTarget::from_agent(&agent)
                 && target.environment == environment
                 && target.session == seen.session
@@ -543,6 +621,11 @@ impl Ingestion {
         let mut batch = Batch::default();
         for agent in agents {
             if agent.activity.lifecycle == LifecycleState::Exited
+                // The filter also finds sessions this environment supplied but another one runs.
+                || config
+                    .environment
+                    .as_deref()
+                    .is_some_and(|id| !id.is_empty() && id != agent.environment.id)
                 || (config.environment.as_deref().unwrap_or_default().is_empty()
                     && !config.hostname.is_empty()
                     && !agent.environment.hostname.is_empty()

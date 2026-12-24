@@ -24,6 +24,7 @@ INSERT INTO agents (
 			?, ?, ?, ?
 		)
 		ON CONFLICT(id) DO UPDATE SET
+			environment_id = excluded.environment_id,
 			project_id = excluded.project_id,
 			project_name = excluded.project_name,
 			canonical_root = excluded.canonical_root,

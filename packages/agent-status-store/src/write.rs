@@ -55,6 +55,28 @@ pub fn bind_focus_token(tx: &Transaction<'_>, agent: &str, token: &str) -> Resul
     )? != 0)
 }
 
+/// Records that an environment supplied this session.
+pub fn add_session_source(
+    tx: &Transaction<'_>,
+    agent: &str,
+    environment: &EnvironmentInfo,
+) -> Result<()> {
+    upsert_environment(tx, environment)?;
+    tx.execute(
+        "INSERT INTO agent_environments(agent_id,environment_id) VALUES(?,?) ON CONFLICT DO NOTHING",
+        params![agent, environment.id],
+    )?;
+    Ok(())
+}
+
+/// Ends the previous environment's run and releases its focus binding, so the environment that
+/// continues the session can own both.
+pub fn release_session(tx: &Transaction<'_>, agent: &str, ended_at: i64) -> Result<()> {
+    end_current_run(tx, agent, ended_at)?;
+    tx.execute("DELETE FROM agent_focus_tokens WHERE agent_id=?", [agent])?;
+    Ok(())
+}
+
 /// The tokens and cost one event added to its agent's totals.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Contribution {
@@ -111,10 +133,10 @@ pub fn record_event(
             .map(serde_json::to_string)
             .transpose()?;
         tx.execute(
-            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json)
-            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
+            "INSERT INTO event_sources(agent_id,subagent_id,source_id,revision,event_id,usage_json,cost_usd,observations_json,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,subagent_id,source_id) DO UPDATE SET
             revision=excluded.revision,event_id=excluded.event_id,usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,
-            observations_json=excluded.observations_json",
+            observations_json=excluded.observations_json,updated_at=excluded.updated_at",
             params![
                 frame.agent_id,
                 subagent,
@@ -123,7 +145,8 @@ pub fn record_event(
                 id,
                 usage,
                 contribution.cost,
-                serde_json::to_string(&observations)?
+                serde_json::to_string(&observations)?,
+                source.updated_at
             ],
         )?;
     }
@@ -199,6 +222,10 @@ pub fn save_agent(tx: &Transaction<'_>, agent: &AgentState) -> Result<()> {
             activity.summary,
             activity.summary_updated_at
         ],
+    )?;
+    tx.execute(
+        "INSERT INTO agent_environments(agent_id,environment_id) VALUES(?,?) ON CONFLICT DO NOTHING",
+        params![agent.id, agent.environment.id],
     )?;
     Ok(())
 }
