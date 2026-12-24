@@ -804,7 +804,7 @@ fn a_shared_session_lists_its_suppliers_open_copies_and_credentials_by_environme
         read::open_copy(tx, &agent.id, environment, now).unwrap()
     };
     assert_eq!(open(&tx, "env", 1000), None);
-    write::save_open_copy(&tx, &agent.id, "server", Some(&frame(5))).unwrap();
+    write::save_copy(&tx, &agent.id, "server", write::Copy::Open(&frame(5))).unwrap();
     let found = open(&tx, "env", 1000).unwrap();
     assert_eq!(
         (found.timestamp, found.environment.last_heartbeat_at),
@@ -816,8 +816,12 @@ fn a_shared_session_lists_its_suppliers_open_copies_and_credentials_by_environme
         None,
         "the machine stopped reporting"
     );
-    write::save_open_copy(&tx, &agent.id, "server", None).unwrap();
+    assert!(!read::has_closed_copy(&tx, &agent.id, "server").unwrap());
+    write::save_copy(&tx, &agent.id, "server", write::Copy::Closed).unwrap();
     assert_eq!(open(&tx, "env", 1000), None);
+    assert!(read::has_closed_copy(&tx, &agent.id, "server").unwrap());
+    write::save_copy(&tx, &agent.id, "server", write::Copy::Unknown).unwrap();
+    assert!(!read::has_closed_copy(&tx, &agent.id, "server").unwrap());
 
     for (id, secret) in [("a", "one"), ("b", "two")] {
         write::create_ingest_token(&tx, id, id, secret, 1).unwrap();

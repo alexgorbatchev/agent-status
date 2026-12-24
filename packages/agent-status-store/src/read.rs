@@ -309,11 +309,11 @@ pub fn distinct_subagents(db: &Connection, id: &str) -> Result<Vec<String>> {
         .query_map([id],|row|row.get(0))?.collect::<std::result::Result<_,_>>()?)
 }
 
-/// Whether this environment reported a process that has the session open while another runs it.
-pub fn has_open_copy(db: &Connection, agent: &str, environment: &str) -> Result<bool> {
+/// Whether this environment last reported that it closed the session.
+pub fn has_closed_copy(db: &Connection, agent: &str, environment: &str) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM agent_environments
-            WHERE agent_id=? AND environment_id=? AND open_frame IS NOT NULL)",
+            WHERE agent_id=? AND environment_id=? AND open_frame='')",
         [agent, environment],
         |row| row.get(0),
     )?)
@@ -330,7 +330,7 @@ pub fn open_copy(
     let frames = db
         .prepare(
             "SELECT open_frame FROM agent_environments
-            WHERE agent_id=? AND environment_id!=? AND open_frame IS NOT NULL",
+            WHERE agent_id=? AND environment_id!=? AND open_frame!=''",
         )?
         .query_map([agent, environment], |row| row.get::<_, String>(0))?
         .collect::<std::result::Result<Vec<_>, _>>()?;

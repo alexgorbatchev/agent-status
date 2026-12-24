@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS agent_environments (
     agent_id       TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
     environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
     -- The run_started frame of a process that has the session open here while another
-    -- environment runs it.
+    -- environment runs it. Empty once the process here is known to have closed the session.
     open_frame     TEXT,
     PRIMARY KEY (agent_id, environment_id)
 ) WITHOUT ROWID;
@@ -21,3 +21,7 @@ INSERT INTO agent_focus_tokens_new
     SELECT f.agent_id, a.environment_id, f.token_id FROM agent_focus_tokens f JOIN agents a ON a.id = f.agent_id;
 DROP TABLE agent_focus_tokens;
 ALTER TABLE agent_focus_tokens_new RENAME TO agent_focus_tokens;
+-- Child sessions name themselves as a subagent and used to be stored as one of their own.
+UPDATE agents SET active_subagents = NULL, subagent_count = MAX(subagent_count - 1, 0)
+    WHERE instr(COALESCE(active_subagents, ''), '"id":"' || session_id || '"') > 0
+        OR EXISTS (SELECT 1 FROM telemetry_events t WHERE t.agent_id = agents.id AND t.subagent_id = agents.session_id);

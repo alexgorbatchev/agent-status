@@ -84,6 +84,8 @@ struct Context {
     last_key: String,
     pending: Option<Candidate>,
     trailing: Option<i64>,
+    /// A child session of another one. Its parent's summary covers it, so it requests none.
+    is_child: bool,
 }
 impl Context {
     fn restore(agent: &AgentState, seen: &[String]) -> Self {
@@ -145,6 +147,7 @@ impl Context {
             last_key: String::new(),
             pending: None,
             trailing: None,
+            is_child: false,
         }
     }
     fn clear_completion(&mut self) {
@@ -237,6 +240,11 @@ impl Classifier {
             .contexts
             .remove(&agent.id)
             .unwrap_or_else(|| Context::restore(&agent, seen));
+        context.is_child |= !is_sub
+            && frame
+                .subagent_id
+                .as_deref()
+                .is_some_and(|id| !id.is_empty());
         // These leave the turn, its timers and its summary context exactly as they were.
         let quiet = !is_sub && (repeated || user_shell(frame));
         if !quiet {

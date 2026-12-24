@@ -70,15 +70,27 @@ pub fn add_session_source(
     Ok(())
 }
 
-/// Remembers a process that has the session open in an environment that is not running it, or
-/// forgets it.
-pub fn save_open_copy(
+/// What is known about a session's process in one environment that is not running it.
+#[derive(Clone, Copy, Debug)]
+pub enum Copy<'a> {
+    /// Nothing, or this environment runs the session.
+    Unknown,
+    /// Its `run_started` frame. It has not ended.
+    Open(&'a TelemetryFrame),
+    Closed,
+}
+
+pub fn save_copy(
     tx: &Transaction<'_>,
     agent: &str,
     environment: &str,
-    frame: Option<&TelemetryFrame>,
+    copy: Copy<'_>,
 ) -> Result<()> {
-    let frame = frame.map(serde_json::to_string).transpose()?;
+    let frame = match copy {
+        Copy::Unknown => None,
+        Copy::Open(frame) => Some(serde_json::to_string(frame)?),
+        Copy::Closed => Some(String::new()),
+    };
     tx.execute(
         "UPDATE agent_environments SET open_frame=? WHERE agent_id=? AND environment_id=?",
         params![frame, agent, environment],

@@ -1512,3 +1512,76 @@ fn a_takeover_leaves_nothing_of_the_previous_machine_or_a_finished_turn() {
         );
     }
 }
+
+#[test]
+fn a_machine_whose_start_was_never_seen_can_still_continue_a_session() {
+    let mut ingest = ingester();
+    ingest
+        .process_frames("laptop", &turn("laptop", 1), 1100)
+        .unwrap();
+    ingest
+        .process_frames("laptop", &[copy("laptop", 3, "run_exited", "", 1200)], 1200)
+        .unwrap();
+    ingest
+        .process_frames(
+            "server",
+            &[copy("server", 1, "turn_start", "3", 1300)],
+            1300,
+        )
+        .unwrap();
+    let agent = shared(&ingest);
+    assert_eq!(agent.environment.id, "server");
+    assert_eq!(agent.activity.lifecycle, LifecycleState::Running);
+    // The laptop is known to have closed it, so a late record is only history.
+    ingest
+        .process_frames(
+            "laptop",
+            &[copy("laptop", 4, "agent_message", "9", 1400)],
+            1400,
+        )
+        .unwrap();
+    assert_eq!(shared(&ingest).environment.id, "server");
+    // Opening it again lifts that.
+    ingest
+        .process_frames(
+            "laptop",
+            &[
+                copy("laptop", 5, "run_started", "", 1500),
+                copy("laptop", 6, "turn_start", "10", 1600),
+            ],
+            1600,
+        )
+        .unwrap();
+    assert_eq!(shared(&ingest).environment.id, "laptop");
+}
+
+#[test]
+fn child_sessions_request_no_ai_summaries() {
+    for (child, expected) in [(false, true), (true, false)] {
+        let mut ingest = Ingestion::from_connection(
+            agent_status_store::open_writer(":memory:").unwrap(),
+            Config {
+                summarize: true,
+                ..Default::default()
+            },
+        );
+        let mut call = copy("laptop", 2, "tool_call", "2", 1010);
+        call.data.tool_name = Some("Bash".into());
+        let frames = [
+            copy("laptop", 1, "turn_start", "1", 1000),
+            call,
+            copy("laptop", 3, "turn_end", "3", 1020),
+        ]
+        .map(|frame| if child { as_child(frame) } else { frame });
+        let mut jobs = ingest
+            .process_frames("laptop", &frames, 1020)
+            .unwrap()
+            .summaries
+            .len();
+        for time in [22_000, 40_000, 80_000] {
+            jobs += ingest.tick(time).unwrap().summaries.len();
+        }
+        assert_eq!(jobs > 0, expected, "child: {child}");
+        assert_eq!(shared(&ingest).activity.activity, ActivityState::Idle);
+    }
+}

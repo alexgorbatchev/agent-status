@@ -391,3 +391,34 @@ fn version_sixteen_keeps_every_table_that_refers_to_agents() {
     db.execute("DELETE FROM agents", []).unwrap();
     assert_eq!(count("telemetry_events"), 0);
 }
+
+#[test]
+fn version_seventeen_removes_child_sessions_from_their_own_subagents() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO environments VALUES('env','Local','host','linux','user',0,1000);",
+    )
+    .unwrap();
+    for (id, subagents, count) in [
+        ("child", r#"[{"id":"child","activity":"BUSY"}]"#, 1),
+        ("quiet", "", 1),
+        ("parent", r#"[{"id":"inner","activity":"BUSY"}]"#, 1),
+    ] {
+        db.execute("INSERT INTO agents(id,session_id,environment_id,harness,project_id,project_name,canonical_root,branch,cwd,first_started_at,updated_at,activity,active_subagents,subagent_count)
+            VALUES(?1,?1,'env','codex','project','project','/repo','main','/repo',1000,1000,'BUSY',?2,?3)", (id, subagents, count)).unwrap();
+    }
+    db.execute_batch("INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES('quiet','quiet','thinking',1,'{}'),('parent','inner','thinking',1,'{}'); PRAGMA user_version=16;").unwrap();
+    migrate(&mut db).unwrap();
+    let count = |id: &str| -> (i64, bool) {
+        db.query_row(
+            "SELECT subagent_count,active_subagents IS NULL FROM agents WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(count("child"), (0, true));
+    assert_eq!(count("quiet"), (0, true));
+    assert_eq!(count("parent"), (1, false));
+}

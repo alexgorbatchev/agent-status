@@ -98,7 +98,7 @@ enum Role {
     Ignored,
 }
 impl Role {
-    fn of_copy(agent: &AgentState, frame: &TelemetryFrame, is_edit: bool, is_open: bool) -> Self {
+    fn of_copy(agent: &AgentState, frame: &TelemetryFrame, is_edit: bool, is_closed: bool) -> Self {
         let is_running =
             agent.activity.lifecycle == LifecycleState::Running && !agent.environment.is_stale;
         match frame.event_type.as_str() {
@@ -108,7 +108,7 @@ impl Role {
             "run_started" => Self::Successor,
             // Another copy of a record we have is not new activity, and neither is a record that
             // arrives after its process ended.
-            _ if is_open && !is_edit && frame.timestamp >= agent.activity.updated_at => {
+            _ if !is_closed && !is_edit && frame.timestamp >= agent.activity.updated_at => {
                 Self::Successor
             }
             _ => Self::Archive,
@@ -417,7 +417,7 @@ impl Ingestion {
                                 agent,
                                 &frame,
                                 stored.is_some(),
-                                read::has_open_copy(&tx, &agent.id, environment)?,
+                                read::has_closed_copy(&tx, &agent.id, environment)?,
                             )
                         };
                         // Without both times, nothing shows that this copy's version is newer.
@@ -433,8 +433,12 @@ impl Ingestion {
                     }
                 }
                 if role == Role::Ignored && frame.inner_subagent().is_none() {
-                    let opened = (frame.event_type == "run_started").then_some(&frame);
-                    write::save_open_copy(&tx, &frame.agent_id, environment, opened)?;
+                    let copy = if frame.event_type == "run_started" {
+                        write::Copy::Open(&frame)
+                    } else {
+                        write::Copy::Closed
+                    };
+                    write::save_copy(&tx, &frame.agent_id, environment, copy)?;
                 }
                 if role == Role::Ignored || is_duplicate {
                     // Acknowledge it and change nothing. A duplicate can be a replay under a new
@@ -449,14 +453,14 @@ impl Ingestion {
                     && let Some(agent) = &mut existing
                 {
                     if let Some(left_open) = open_frame(agent, &frame) {
-                        write::save_open_copy(
+                        write::save_copy(
                             &tx,
                             &agent.id,
                             &agent.environment.id,
-                            Some(&left_open),
+                            write::Copy::Open(&left_open),
                         )?;
                     }
-                    write::save_open_copy(&tx, &agent.id, environment, None)?;
+                    write::save_copy(&tx, &agent.id, environment, write::Copy::Unknown)?;
                     write::end_current_run(&tx, &agent.id, clock)?;
                     hand_over(&mut agent.activity, &frame);
                     // In-memory state describes the previous environment's processes.
@@ -511,14 +515,18 @@ impl Ingestion {
                     );
                 }
                 batch.up_to = frame.seq;
-                if frame.event_type == "run_exited"
-                    && role == Role::Owner
-                    && frame.inner_subagent().is_none()
-                    && let Some(mut open) =
-                        read::open_copy(&tx, &frame.agent_id, environment, clock)?
-                {
-                    open.seq = frame.seq;
-                    queue.push_front((open, true));
+                if role == Role::Owner && frame.inner_subagent().is_none() {
+                    if frame.event_type == "run_started" {
+                        write::save_copy(&tx, &frame.agent_id, environment, write::Copy::Unknown)?;
+                    } else if frame.event_type == "run_exited" {
+                        write::save_copy(&tx, &frame.agent_id, environment, write::Copy::Closed)?;
+                        if let Some(mut open) =
+                            read::open_copy(&tx, &frame.agent_id, environment, clock)?
+                        {
+                            open.seq = frame.seq;
+                            queue.push_front((open, true));
+                        }
+                    }
                 }
                 batch.updates.push(outcome.agent);
                 batch.events.push(frame);

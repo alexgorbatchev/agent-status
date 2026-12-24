@@ -36,7 +36,7 @@ impl Context {
             self.trailing = None;
             return None;
         }
-        if !config.summarize {
+        if !config.summarize || self.is_child {
             self.root.action_stale = false;
             return None;
         }
