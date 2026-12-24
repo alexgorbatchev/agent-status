@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 12:27
-last_modified: 2026-12-23 15:27
+last_modified: 2026-12-23 16:38
 status: current
 ---
 
@@ -23,6 +23,7 @@ status: current
 - Bind a WebSocket connection to its first environment identity. Preserve replay deduplication and observer generation semantics.
 - Read fresh rows for summaries, timers, reconciliation, and HTTP mutations. Apply all background updates atomically. Reject summaries from an old context generation or run.
 - Keep completion sticky until acknowledged, dismissed, or replaced by a new root turn. Attention states outrank BUSY; terminal/error events clear in-flight state.
+- Store Pi `!command` events and resent prompts without touching turn state, timers, generations or summary context. No turn end follows them, so any change can leave a finished agent busy. Recognize a resent prompt by its stored record, never by comparing times.
 - Keep summary workers serial per agent, parallel across agents, with ten pending latest-context jobs. Cancel and join owned tasks on shutdown. Schedule classifier deadlines through the owner's watch channel; use fair selection across maintenance timers.
 - Native HTTP header deadlines are per connection. Keep graceful HTTP, WebSocket, Unix notification, dispatcher, and database shutdown bounded and owned.
 - Refuse to unlink unrelated files, symlinks, active sockets, or replacement socket inodes. Notification backpressure evicts slow consumers rather than blocking ingestion.
