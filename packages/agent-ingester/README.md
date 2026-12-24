@@ -29,6 +29,8 @@
 
 A session copied to another machine is stored once. Every machine that supplied it is recorded, and events only one copy has are added. The machine with the newest activity owns the live status and terminal focus. This applies to sessions identified by a UUID and to OpenCode sessions; other IDs can repeat, so those sessions stay separate. Copies stored before the upgrade are not merged.
 
+A T3 Code thread and the native sessions behind it describe the same work. All of the thread's events are stored. Tokens and cost of a linked session count once, in the native session when it is stored and in the thread otherwise, whichever arrives first.
+
 # Installation
 
 Download a published Linux binary from the [Agent Status releases](https://github.com/alexgorbatchev/agent-status/releases), or build the local executable at `bin/agent-ingester`.

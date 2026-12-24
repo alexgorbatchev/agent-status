@@ -840,3 +840,56 @@ fn a_shared_session_lists_its_suppliers_open_copies_and_credentials_by_environme
     assert!(!write::bind_focus_token(&tx, &agent.id, "b").unwrap());
     tx.commit().unwrap();
 }
+
+#[test]
+fn linked_work_is_found_from_either_side_and_deleted_with_its_agent() {
+    let mut db = open_writer(":memory:").unwrap();
+    let agent = fixture();
+    let session: NativeSession =
+        serde_json::from_value(serde_json::json!({"harness":"codex","sessionId":"native"}))
+            .unwrap();
+    let mut work = read::LinkedWork {
+        contribution: write::Contribution {
+            usage: Some(TokenUsage {
+                input: 3,
+                ..Default::default()
+            }),
+            cost: 0.5,
+        },
+        is_counted: true,
+    };
+    let tx = db.transaction().unwrap();
+    write::save_agent(&tx, &agent).unwrap();
+    assert!(!read::has_session(&tx, &session).unwrap());
+    assert_eq!(
+        read::linked_session(&tx, &agent.id, &session).unwrap(),
+        None
+    );
+    write::save_linked_session(&tx, &agent.id, &session, &work).unwrap();
+    let counted = |tx: &rusqlite::Transaction<'_>| {
+        read::counted_links(tx, &HarnessType::Codex, "native").unwrap()
+    };
+    assert_eq!(counted(&tx), [(agent.id.clone(), work.clone())]);
+    work.is_counted = false;
+    write::save_linked_session(&tx, &agent.id, &session, &work).unwrap();
+    assert!(counted(&tx).is_empty());
+    assert_eq!(
+        read::linked_session(&tx, &agent.id, &session).unwrap(),
+        Some(work)
+    );
+    assert_eq!(
+        read::agent(&tx, &agent.id, 1000).unwrap().linked_sessions,
+        [session]
+    );
+    let mut native = fixture();
+    native.id = "native".into();
+    native.session_id = "native".into();
+    native.harness = HarnessType::Codex;
+    write::save_agent(&tx, &native).unwrap();
+    write::prune(&tx, 0, i64::MAX).unwrap();
+    tx.commit().unwrap();
+    let rows: i64 = db
+        .query_row("SELECT COUNT(*) FROM linked_sessions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 0);
+}

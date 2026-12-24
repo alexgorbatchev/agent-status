@@ -8,11 +8,11 @@ description = "Offline Agent Status replay, validation, and inspection"
 
 [dependencies]
 agent-common = { path = "../agent-common" }
-agent-parser = { git = "https://github.com/alexgorbatchev/agent-parser.git", rev = "6244c36391f18a6275320ac6f0fe3b600ea848ae" }
+agent-parser = { git = "https://github.com/alexgorbatchev/agent-parser.git", rev = "4bbf4f61b5d3042ade485d788459a510c8adb22f" }
 agent-status-store = { path = "../agent-status-store" }
 agent-ingester = { path = "../agent-ingester" }
 agent-observer = { path = "../agent-observer" }
-agent-watcher = { git = "https://github.com/alexgorbatchev/agent-watcher.git", rev = "8e6f861ddf91f2592be2407326eb498ab0ea60e0" }
+agent-watcher = { git = "https://github.com/alexgorbatchev/agent-watcher.git", rev = "2b474e107ebc1b79d54aa5f5d3964cac14318a6e" }
 cli-command-kit = { git = "https://github.com/alexgorbatchev/cli-command-kit-rust.git", rev = "8f4941c04d0b34f94c000dad61c11c307380ea93" }
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["string"] }

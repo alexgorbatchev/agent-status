@@ -1,7 +1,7 @@
 //! Mutations require a native transaction; the caller controls the complete commit boundary.
 use crate::{Error, Result, read, schema};
 use agent_common::types::{
-    AgentState, EnvironmentInfo, IngestToken, Retention, TelemetryFrame, TokenUsage,
+    AgentState, EnvironmentInfo, IngestToken, NativeSession, Retention, TelemetryFrame, TokenUsage,
 };
 use rusqlite::{OptionalExtension, Transaction, params};
 
@@ -103,6 +103,35 @@ pub fn save_copy(
 pub struct Contribution {
     pub usage: Option<TokenUsage>,
     pub cost: f64,
+}
+
+/// Saves what an agent recorded of the work in one native session.
+pub fn save_linked_session(
+    tx: &Transaction<'_>,
+    agent: &str,
+    session: &NativeSession,
+    work: &read::LinkedWork,
+) -> Result<()> {
+    let usage = work
+        .contribution
+        .usage
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    tx.execute(
+        "INSERT INTO linked_sessions(agent_id,harness,session_id,usage_json,cost_usd,is_counted)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(agent_id,harness,session_id) DO UPDATE SET
+        usage_json=excluded.usage_json,cost_usd=excluded.cost_usd,is_counted=excluded.is_counted",
+        params![
+            agent,
+            session.harness.as_str(),
+            session.session_id,
+            usage,
+            work.contribution.cost,
+            work.is_counted
+        ],
+    )?;
+    Ok(())
 }
 
 /// Stores an event, or replaces the stored event of an earlier revision of its source.

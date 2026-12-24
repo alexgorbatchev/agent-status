@@ -1585,3 +1585,207 @@ fn child_sessions_request_no_ai_summaries() {
         assert_eq!(shared(&ingest).activity.activity, ActivityState::Idle);
     }
 }
+
+const THREAD: &str = "0199c0de-aaaa-7222-8333-444455556666";
+const OTHER: &str = "0199c0de-bbbb-7222-8333-444455556666";
+
+/// A Codex turn end with its own tokens, in the given native session.
+fn native(seq: i64, session: &str, id: &str, input: i64) -> TelemetryFrame {
+    let mut frame = copy("laptop", seq, "turn_end", id, 1000);
+    frame.session_id = session.into();
+    frame.agent_id = format!("laptop:codex:{session}");
+    frame.data.model = Some("local".into());
+    frame.data.usage.as_mut().unwrap().input = input;
+    frame
+}
+/// The same work as recorded by a T3 Code thread, or work only the thread has.
+fn threaded(seq: i64, id: &str, input: i64, session: Option<&str>) -> TelemetryFrame {
+    let mut frame = native(seq, THREAD, id, input);
+    frame.harness = HarnessType::T3Code;
+    frame.agent_id = format!("laptop:t3-code:{THREAD}");
+    frame.event_type = "usage".into();
+    frame.data.native_session = session.map(|session| NativeSession {
+        harness: serde_json::from_value(serde_json::json!("codex")).unwrap(),
+        session_id: session.into(),
+    });
+    frame
+}
+fn totals(ingest: &Ingestion, harness: &str, session: &str) -> (i64, f64) {
+    let id = format!("laptop:{harness}:{session}");
+    let activity = read::agent(ingest.connection(), &id, 1000)
+        .unwrap()
+        .activity;
+    (activity.usage.input, total(&activity))
+}
+fn total(activity: &AgentActivity) -> f64 {
+    activity.cost.as_ref().map_or(0.0, |cost| cost.total)
+}
+fn priced_ingester() -> Ingestion {
+    let mut ingest = ingester();
+    priced(&mut ingest);
+    ingest
+}
+
+#[test]
+fn work_in_a_thread_and_its_native_sessions_counts_once_in_any_order() {
+    let frames = [
+        native(0, SHARED, "1", 10),
+        native(0, SHARED, "2", 20),
+        native(0, OTHER, "1", 40),
+        threaded(0, "t1", 10, Some(SHARED)),
+        threaded(0, "t2", 20, Some(SHARED)),
+        threaded(0, "t3", 40, Some(OTHER)),
+        threaded(0, "t4", 80, None),
+    ];
+    let mut random = 11_u64;
+    for round in 0..150 {
+        let mut order: Vec<_> = (0..frames.len()).collect();
+        for index in (1..order.len()).rev() {
+            random = random
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            order.swap(index, (random >> 33) as usize % (index + 1));
+        }
+        let batch: Vec<_> = order
+            .iter()
+            .enumerate()
+            .map(|(seq, index)| {
+                let mut frame = frames[*index].clone();
+                frame.seq = seq as i64 + 1;
+                frame
+            })
+            .collect();
+        let mut ingest = priced_ingester();
+        // Alternate between one batch and one per event.
+        if round % 2 == 0 {
+            ingest.process_frames("laptop", &batch, 1000).unwrap();
+        } else {
+            for frame in batch {
+                ingest.process_frames("laptop", &[frame], 1000).unwrap();
+            }
+        }
+        assert_eq!(totals(&ingest, "codex", SHARED), (30, 15.0), "{order:?}");
+        assert_eq!(totals(&ingest, "codex", OTHER), (40, 20.0), "{order:?}");
+        assert_eq!(totals(&ingest, "t3-code", THREAD), (80, 40.0), "{order:?}");
+        let id = format!("laptop:t3-code:{THREAD}");
+        assert_eq!(
+            read::events(ingest.connection(), &id, 100, 0, None, 1000)
+                .unwrap()
+                .len(),
+            4,
+            "every event of the thread is kept"
+        );
+        let agent = read::agent(ingest.connection(), &id, 1000).unwrap();
+        assert_eq!(agent.linked_sessions.len(), 2);
+        // A timer saves in-memory totals.
+        ingest.tick(1000 + 1800 * 1000).unwrap();
+        assert_eq!(totals(&ingest, "t3-code", THREAD), (80, 40.0), "{order:?}");
+    }
+}
+
+#[test]
+fn a_thread_counts_its_work_until_the_native_session_is_stored() {
+    let mut ingest = priced_ingester();
+    ingest
+        .process_frames(
+            "laptop",
+            &[
+                threaded(1, "t1", 10, Some(SHARED)),
+                threaded(2, "t2", 80, None),
+            ],
+            1000,
+        )
+        .unwrap();
+    assert_eq!(totals(&ingest, "t3-code", THREAD), (90, 45.0));
+
+    // A failed batch leaves the totals and the link alone.
+    ingest.connection().execute_batch("CREATE TRIGGER reject BEFORE UPDATE ON observer_cursors BEGIN SELECT RAISE(ABORT,'controlled failure'); END;").unwrap();
+    assert!(
+        ingest
+            .process_frames("laptop", &[native(3, SHARED, "1", 10)], 1000)
+            .is_err()
+    );
+    ingest
+        .connection()
+        .execute_batch("DROP TRIGGER reject")
+        .unwrap();
+    assert_eq!(totals(&ingest, "t3-code", THREAD), (90, 45.0));
+
+    let batch = ingest
+        .process_frames("laptop", &[native(3, SHARED, "1", 10)], 1000)
+        .unwrap();
+    assert_eq!(totals(&ingest, "t3-code", THREAD), (80, 40.0));
+    // Dashboards learn the thread's new totals, after the updates that pair with an event.
+    assert_eq!((batch.updates.len(), batch.events.len()), (2, 1));
+    assert_eq!(batch.updates[1].harness, HarnessType::T3Code);
+    assert_eq!(batch.updates[1].activity.usage.input, 80);
+}
+
+#[test]
+fn an_edited_thread_event_is_accounted_once_before_and_after_the_native_session_arrives() {
+    let edited = |seq, revision: &str, input| {
+        let mut frame = threaded(seq, "t1", input, Some(SHARED));
+        frame.source.as_mut().unwrap().revision = Some(revision.into());
+        frame
+    };
+    let mut ingest = priced_ingester();
+    ingest
+        .process_frames(
+            "laptop",
+            &[
+                edited(1, "a", 10),
+                edited(2, "b", 12),
+                threaded(3, "t2", 80, None),
+            ],
+            1000,
+        )
+        .unwrap();
+    assert_eq!(totals(&ingest, "t3-code", THREAD), (92, 46.0));
+    ingest
+        .process_frames(
+            "laptop",
+            &[native(4, SHARED, "1", 12), edited(5, "c", 14)],
+            1000,
+        )
+        .unwrap();
+    assert_eq!(totals(&ingest, "t3-code", THREAD), (80, 40.0));
+    let session = threaded(0, "", 0, Some(SHARED))
+        .data
+        .native_session
+        .unwrap();
+    let work = read::linked_session(
+        ingest.connection(),
+        &format!("laptop:t3-code:{THREAD}"),
+        &session,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(!work.is_counted);
+    assert_eq!(
+        (
+            work.contribution.usage.unwrap().input,
+            work.contribution.cost
+        ),
+        (14, 7.0)
+    );
+}
+
+#[test]
+fn a_link_by_an_id_that_could_repeat_is_ignored() {
+    let mut ingest = priced_ingester();
+    ingest
+        .process_frames(
+            "laptop",
+            &[native(1, "42", "1", 10), threaded(2, "t1", 10, Some("42"))],
+            1000,
+        )
+        .unwrap();
+    assert_eq!(totals(&ingest, "t3-code", THREAD), (10, 5.0));
+    let agent = read::agent(
+        ingest.connection(),
+        &format!("laptop:t3-code:{THREAD}"),
+        1000,
+    )
+    .unwrap();
+    assert!(agent.linked_sessions.is_empty());
+}
