@@ -1845,3 +1845,30 @@ fn edits_that_change_a_link_keep_every_total_exact() {
         }
     }
 }
+
+#[test]
+fn a_thread_lists_only_the_sessions_its_events_still_link_to() {
+    let edited = |seq, revision: &str, link| {
+        let mut frame = threaded(seq, "edited", 10, link);
+        frame.source.as_mut().unwrap().revision = Some(revision.into());
+        frame
+    };
+    let mut ingest = priced_ingester();
+    let mut send = |frame| {
+        let batch = ingest.process_frames("laptop", &[frame], 1000).unwrap();
+        let id = format!("laptop:t3-code:{THREAD}");
+        let stored = read::agent(ingest.connection(), &id, 1000)
+            .unwrap()
+            .linked_sessions;
+        assert_eq!(batch.updates[0].linked_sessions, stored);
+        stored
+            .into_iter()
+            .map(|session| session.session_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(send(threaded(1, "other", 0, Some(SHARED))), [SHARED]);
+    assert_eq!(send(edited(2, "a", Some(OTHER))), [SHARED, OTHER]);
+    // Another event still links to the first session.
+    assert_eq!(send(edited(3, "b", Some(SHARED))), [SHARED]);
+    assert_eq!(send(edited(4, "c", None)), [SHARED]);
+}
