@@ -1789,3 +1789,59 @@ fn a_link_by_an_id_that_could_repeat_is_ignored() {
     .unwrap();
     assert!(agent.linked_sessions.is_empty());
 }
+
+#[test]
+fn edits_that_change_a_link_keep_every_total_exact() {
+    // Each step stores a session or a revision of one thread event with its current link.
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        Native(&'static str),
+        Edit(Option<&'static str>, i64),
+    }
+    let links = [None, Some(SHARED), Some(OTHER)];
+    let mut random = 23_u64;
+    let mut next = |limit: usize| {
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (random >> 33) as usize % limit
+    };
+    for _ in 0..200 {
+        let steps: Vec<_> = (0..8)
+            .map(|step| match next(4) {
+                0 => Step::Native([SHARED, OTHER][next(2)]),
+                _ => Step::Edit(links[next(3)], 10 + step),
+            })
+            .collect();
+        let mut ingest = priced_ingester();
+        // Other work in the same thread must never change.
+        ingest
+            .process_frames("laptop", &[threaded(1, "other", 1000, None)], 1000)
+            .unwrap();
+        let (mut stored, mut latest) = (Vec::new(), (None, 0));
+        for (index, step) in steps.iter().enumerate() {
+            let seq = index as i64 + 2;
+            let frame = match *step {
+                Step::Native(session) => {
+                    stored.push(session);
+                    native(seq, session, &index.to_string(), 1)
+                }
+                Step::Edit(link, input) => {
+                    latest = (link, input);
+                    let mut frame = threaded(seq, "edited", input, link);
+                    frame.source.as_mut().unwrap().revision = Some(index.to_string());
+                    frame
+                }
+            };
+            ingest.process_frames("laptop", &[frame], 1000).unwrap();
+            let (link, input) = latest;
+            let is_repeated = link.is_some_and(|link| stored.contains(&link));
+            let expected = 1000 + if is_repeated { 0 } else { input };
+            assert_eq!(
+                totals(&ingest, "t3-code", THREAD),
+                (expected, expected as f64 / 2.0),
+                "step {index} of {steps:?}"
+            );
+        }
+    }
+}

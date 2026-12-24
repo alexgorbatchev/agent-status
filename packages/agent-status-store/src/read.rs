@@ -439,6 +439,8 @@ pub struct StoredSource {
     pub event_id: i64,
     pub contribution: crate::write::Contribution,
     pub observations: Vec<String>,
+    /// The native session its contribution was recorded for.
+    pub native_session: Option<NativeSession>,
 }
 
 pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<StoredSource>> {
@@ -451,7 +453,7 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
             revision IS ?4 OR EXISTS(SELECT 1 FROM superseded_revisions r WHERE r.agent_id=?1
                 AND r.subagent_id=?2 AND r.source_id=?3 AND r.revision=?4)
                 OR COALESCE(updated_at>?5,0),
-            updated_at
+            updated_at,native_session_json
             FROM event_sources WHERE agent_id=?1 AND subagent_id=?2 AND source_id=?3",
         )?
         .query_row(
@@ -471,15 +473,28 @@ pub fn event_source(db: &Connection, frame: &TelemetryFrame) -> Result<Option<St
                     row.get::<_, String>(4)?,
                     row.get(5)?,
                     row.get(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             },
         )
         .optional()?;
     row.map(
-        |(revision, event_id, usage, cost, observations, is_duplicate, updated_at)| {
+        |(
+            revision,
+            event_id,
+            usage,
+            cost,
+            observations,
+            is_duplicate,
+            updated_at,
+            native_session,
+        )| {
             Ok(StoredSource {
                 is_duplicate,
                 updated_at,
+                native_session: native_session
+                    .map(|session| serde_json::from_str(&session))
+                    .transpose()?,
                 observations: serde_json::from_str(&observations)?,
                 revision,
                 event_id,

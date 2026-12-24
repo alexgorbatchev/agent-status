@@ -8,7 +8,7 @@ use agent_common::{
     types::*,
 };
 use agent_status_store::{
-    read::{self, LinkedWork},
+    read::{self, LinkedWork, StoredSource},
     write::{self, Contribution},
 };
 use rusqlite::Connection;
@@ -163,7 +163,6 @@ fn open_frame(agent: &AgentState, successor: &TelemetryFrame) -> Option<Telemetr
         ..Default::default()
     })
 }
-/// Links by an ID that could repeat might name another session, so they are ignored.
 fn is_global_native_session(session: &NativeSession) -> bool {
     let harness = HarnessType::from(session.harness);
     is_global_session_id(&harness, &session.session_id)
@@ -204,19 +203,42 @@ fn contribution(
         cost: total_cost(after) - before.1,
     }
 }
-/// Adds one event's contribution to the work recorded for its native session, replacing what an
-/// earlier revision of the event added.
-fn add_linked(total: &mut Contribution, added: &Contribution, replaced: Option<&Contribution>) {
-    let mut usage = total.usage.take().unwrap_or_default();
+/// Adds one event's contribution to the work recorded for its native session.
+fn add_linked(total: &mut Contribution, added: &Contribution) {
     if let Some(added) = &added.usage {
         // `a - (0 - b)` adds with the same saturation as the rest of the accounting.
-        usage = difference(&usage, &difference(&TokenUsage::default(), added));
+        total.usage = Some(difference(
+            &total.usage.take().unwrap_or_default(),
+            &difference(&TokenUsage::default(), added),
+        ));
     }
-    if let Some(replaced) = replaced.and_then(|replaced| replaced.usage.as_ref()) {
-        usage = difference(&usage, replaced);
+    total.cost += added.cost;
+}
+/// Reverses what an earlier revision of an event recorded, where that revision recorded it.
+/// The edit may link the event to another session, or to none.
+fn reverse(
+    tx: &rusqlite::Transaction<'_>,
+    agent: &mut AgentState,
+    stored: &StoredSource,
+) -> Result<()> {
+    let linked = match &stored.native_session {
+        Some(session) => read::linked_session(tx, &agent.id, session)?.map(|work| (session, work)),
+        None => None,
+    };
+    if let Some((session, mut work)) = linked {
+        if let (Some(total), Some(removed)) =
+            (&mut work.contribution.usage, &stored.contribution.usage)
+        {
+            *total = difference(total, removed);
+        }
+        work.contribution.cost -= stored.contribution.cost;
+        write::save_linked_session(tx, &agent.id, session, &work)?;
+        if !work.is_counted {
+            return Ok(());
+        }
     }
-    total.usage = Some(usage);
-    total.cost += added.cost - replaced.map_or(0.0, |replaced| replaced.cost);
+    withdraw(&mut agent.activity, &stored.contribution);
+    Ok(())
 }
 /// Removes what an earlier revision added, so the new revision is counted once.
 fn withdraw(activity: &mut AgentActivity, previous: &Contribution) {
@@ -468,8 +490,17 @@ impl Ingestion {
                     continue;
                 }
                 let is_new_session = existing.is_none();
+                if let (Some(agent), Some(stored)) = (&mut existing, &stored) {
+                    reverse(&tx, agent, stored)?;
+                }
+                // Links by an ID that could repeat might name another session.
+                frame.data.native_session = frame
+                    .data
+                    .native_session
+                    .take()
+                    .filter(is_global_native_session);
                 let mut linked = match &frame.data.native_session {
-                    Some(session) if is_global_native_session(session) => {
+                    Some(session) => {
                         let work = match read::linked_session(&tx, &frame.agent_id, session)? {
                             Some(work) => work,
                             None => LinkedWork {
@@ -479,12 +510,9 @@ impl Ingestion {
                         };
                         Some((session.clone(), work))
                     }
-                    _ => None,
+                    None => None,
                 };
                 let is_counted = linked.as_ref().is_none_or(|(_, work)| work.is_counted);
-                if is_counted && let (Some(agent), Some(stored)) = (&mut existing, &stored) {
-                    withdraw(&mut agent.activity, &stored.contribution);
-                }
                 if role == Role::Successor
                     && let Some(agent) = &mut existing
                 {
@@ -540,11 +568,7 @@ impl Ingestion {
                 }
                 write::save_agent(&tx, &outcome.agent)?;
                 if let Some((session, work)) = &mut linked {
-                    add_linked(
-                        &mut work.contribution,
-                        &contribution,
-                        stored.as_ref().map(|stored| &stored.contribution),
-                    );
+                    add_linked(&mut work.contribution, &contribution);
                     write::save_linked_session(&tx, &outcome.agent.id, session, work)?;
                 }
                 write::record_event(&tx, &frame, &contribution)?;

@@ -112,7 +112,10 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
                 add_columns(&tx, "event_sources", &[("updated_at", "INTEGER")])?;
                 tx.execute_batch(include_str!("sql/v17.sql"))?;
             }
-            18 => tx.execute_batch(include_str!("sql/v18.sql"))?,
+            18 => {
+                add_columns(&tx, "event_sources", &[("native_session_json", "TEXT")])?;
+                tx.execute_batch(include_str!("sql/v18.sql"))?;
+            }
             _ => unreachable!("every version in the bounded migration sequence is implemented"),
         }
         tx.pragma_update(None, "user_version", next)?;
