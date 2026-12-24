@@ -642,6 +642,28 @@ export const fixture_telemetryFrameThinkingAnsi: ITelemetryFrame = {
   },
 };
 
+const HARNESSES: IAgentState["harness"][] = [
+  "claude-code",
+  "pi",
+  "codex",
+  "opencode",
+  "agy",
+  "copilot",
+  "cursor",
+  "dsh",
+  "gemini",
+  "grok",
+  "grokbot",
+  "muse",
+  "t3-code",
+];
+
+export const fixture_agentStatesByHarness: IAgentState[] = HARNESSES.map((harness) => ({
+  ...fixture_agentStateRunning,
+  id: `env-1:${harness}:session-1`,
+  harness,
+}));
+
 export const fixture_agentStateAgy: IAgentState = {
   ...fixture_agentStateRunning,
   id: "env-1:agy:session-1",

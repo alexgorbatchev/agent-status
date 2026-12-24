@@ -672,3 +672,49 @@ fn a_late_event_with_an_old_time_does_not_age_an_active_agent() {
         .unwrap();
     assert_eq!(batch.updates[1].activity.updated_at, 1001);
 }
+
+#[test]
+fn sessions_from_every_harness_and_unknown_ones_are_stored_and_read_back() {
+    let mut ingest = ingester();
+    let names = [
+        "claude-code",
+        "pi",
+        "codex",
+        "opencode",
+        "agy",
+        "copilot",
+        "cursor",
+        "dsh",
+        "gemini",
+        "grok",
+        "grokbot",
+        "muse",
+        "t3-code",
+        "future-harness",
+    ];
+    let frames: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let mut frame = frame(index as i64 + 1, "turn_start");
+            frame.harness = serde_json::from_value(serde_json::json!(name)).unwrap();
+            frame.agent_id = format!("env:{name}:session");
+            frame.data.content = Some(format!("prompt for {name}"));
+            frame
+        })
+        .collect();
+    assert_eq!(
+        ingest.process_frames("env", &frames, 1100).unwrap().up_to,
+        names.len() as i64
+    );
+    for name in names {
+        let id = format!("env:{name}:session");
+        let agent = read::agent(ingest.connection(), &id, 1100).unwrap();
+        assert_eq!(agent.harness.as_str(), name);
+        let events = read::events(ingest.connection(), &id, 10, 0, None, 1100).unwrap();
+        assert_eq!(
+            events[0].data.content.as_deref(),
+            Some(format!("prompt for {name}").as_str())
+        );
+    }
+}

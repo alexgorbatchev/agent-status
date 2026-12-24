@@ -78,6 +78,9 @@ fn cards_render_harnesses_lifecycle_visibility_and_completion_without_terminal_i
         (HarnessType::Pi, "Pi", "1;35"),
         (HarnessType::Codex, "Codex", "36"),
         (HarnessType::Opencode, "OpenCode", "1;36"),
+        (HarnessType::Copilot, "GitHub Copilot", "37"),
+        (HarnessType::Dsh, "DeepSeek Harness", "37"),
+        (HarnessType::T3Code, "T3 Code", "37"),
         (HarnessType::Unknown(String::new()), "Unknown", "37"),
         (HarnessType::Unknown("custom\x1b[2J".into()), "custom", "37"),
     ] {

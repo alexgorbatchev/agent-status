@@ -4,7 +4,7 @@ use agent_common::{types::TelemetryFrame, usage};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::HashSet;
 
-pub const VERSION: i64 = 15;
+pub const VERSION: i64 = 16;
 
 pub fn migrate(db: &mut Connection) -> Result<()> {
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -20,7 +20,25 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
             continue;
         }
         if next == 11 {
-            rebuild_agents(db, next, allow_antigravity)?;
+            rebuild_agents(db, next, |tx| {
+                replace_harness_check(
+                    tx,
+                    "harness IN ('claude-code','pi','codex','opencode')",
+                    "harness IN ('claude-code','pi','codex','opencode','agy')",
+                )
+            })?;
+            continue;
+        }
+        if next == 16 {
+            // The code names the harnesses. A database list would need a rebuild for each new
+            // one, and rejecting an unknown name blocks its observer's delivery.
+            rebuild_agents(db, next, |tx| {
+                replace_harness_check(
+                    tx,
+                    "harness IN ('claude-code','pi','codex','opencode','agy')",
+                    "harness != ''",
+                )
+            })?;
             continue;
         }
         let tx = db.transaction()?;
@@ -146,15 +164,16 @@ fn rebuild_agents(
     Ok(())
 }
 
-fn allow_antigravity(tx: &Transaction<'_>) -> Result<()> {
+fn replace_harness_check(tx: &Transaction<'_>, old: &str, new: &str) -> Result<()> {
     let definition: String = tx.query_row(
         "SELECT sql FROM sqlite_schema WHERE type='table' AND name='agents'",
         [],
         |row| row.get(0),
     )?;
     let (_, columns) = definition.split_once('(').ok_or(Error::AgentSchema)?;
-    let old = "harness IN ('claude-code','pi','codex','opencode')";
-    let new = "harness IN ('claude-code','pi','codex','opencode','agy')";
+    if columns.contains(new) {
+        return Ok(());
+    }
     if !columns.contains(old) {
         return Err(Error::AgentSchema);
     }

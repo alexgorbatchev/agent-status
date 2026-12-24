@@ -73,7 +73,7 @@ pub enum Error {
     TokenNotFound,
     #[error("unsupported database schema version {0}")]
     SchemaVersion(i64),
-    #[error("agents harness constraint does not match the version 10 schema")]
+    #[error("agents harness constraint does not match the expected schema")]
     AgentSchema,
     #[error("foreign key check failed for table {table}, parent {parent}, row {rowid:?}")]
     ForeignKey {

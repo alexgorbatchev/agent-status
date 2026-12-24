@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { fn, userEvent, expect, within } from "storybook/test";
 import { AgentCard } from "../AgentCard";
-import { fixture_agentStateRunning, fixture_agentStateExited } from "./fixtures";
+import { fixture_agentStateRunning, fixture_agentStateExited, fixture_agentStatesByHarness } from "./fixtures";
 
 const meta: Meta<typeof AgentCard> = {
   component: AgentCard,
@@ -33,6 +33,38 @@ export const Default: Story = {
     await userEvent.click(card);
     await expect(onOpenDrawer).toHaveBeenCalledTimes(1);
     await expect(onOpenDrawer).toHaveBeenCalledWith(fixture_agentStateRunning);
+  },
+};
+
+export const EveryHarness: Story = {
+  args: {
+    agent: fixture_agentStateRunning,
+    onOpenDrawer,
+  },
+  render: (args) => (
+    <div className="grid grid-cols-3 gap-4 p-4">
+      {fixture_agentStatesByHarness.map((agent) => (
+        <AgentCard key={agent.id} {...args} agent={agent} />
+      ))}
+    </div>
+  ),
+  async play({ canvasElement }) {
+    const badges = within(canvasElement).getAllByTestId("AgentCard--harness-badge");
+    await expect(badges.map((badge) => badge.textContent)).toEqual([
+      "Claude Code",
+      "Pi",
+      "Codex",
+      "OpenCode",
+      "Antigravity",
+      "GitHub Copilot",
+      "Cursor",
+      "DeepSeek Harness",
+      "Gemini CLI",
+      "Grok CLI",
+      "Grok Bot",
+      "Muse",
+      "T3 Code",
+    ]);
   },
 };
 

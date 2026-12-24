@@ -255,3 +255,14 @@ fn retention_modes_round_trip_and_unknown_names_are_rejected() {
             .contains("Archival")
     );
 }
+
+#[test]
+fn every_harness_the_parser_reads_has_a_named_type() {
+    use agent_common::types::HarnessType;
+    for harness in agent_parser::Harness::ALL {
+        let name = harness.as_str();
+        let parsed: HarnessType = serde_json::from_value(json!(name)).unwrap();
+        assert!(!matches!(parsed, HarnessType::Unknown(_)), "{name}");
+        assert_eq!(parsed.as_str(), name);
+    }
+}

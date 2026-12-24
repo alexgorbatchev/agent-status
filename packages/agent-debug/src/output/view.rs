@@ -40,6 +40,14 @@ fn label(harness: &HarnessType) -> &str {
         HarnessType::Codex => "Codex",
         HarnessType::Opencode => "OpenCode",
         HarnessType::Agy => "Antigravity",
+        HarnessType::Copilot => "GitHub Copilot",
+        HarnessType::Cursor => "Cursor",
+        HarnessType::Dsh => "DeepSeek Harness",
+        HarnessType::Gemini => "Gemini CLI",
+        HarnessType::Grok => "Grok CLI",
+        HarnessType::Grokbot => "Grok Bot",
+        HarnessType::Muse => "Muse",
+        HarnessType::T3Code => "T3 Code",
         _ => fallback(harness.as_str(), "Unknown"),
     }
 }

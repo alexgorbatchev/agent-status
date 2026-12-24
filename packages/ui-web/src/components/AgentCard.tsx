@@ -38,9 +38,17 @@ const HARNESS_LABELS: Record<HarnessType, string> = {
   codex: "Codex",
   opencode: "OpenCode",
   agy: "Antigravity",
+  copilot: "GitHub Copilot",
+  cursor: "Cursor",
+  dsh: "DeepSeek Harness",
+  gemini: "Gemini CLI",
+  grok: "Grok CLI",
+  grokbot: "Grok Bot",
+  muse: "Muse",
+  "t3-code": "T3 Code",
 };
 
-const HARNESS_BRAND_TEXT_CLASSES: Record<HarnessType, string> = {
+const HARNESS_BRAND_TEXT_CLASSES: Partial<Record<HarnessType, string>> = {
   "claude-code": "text-brand-claude",
   pi: "text-brand-pi",
   codex: "text-brand-codex",

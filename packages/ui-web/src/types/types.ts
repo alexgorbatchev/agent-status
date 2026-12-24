@@ -4,7 +4,20 @@ export type LifecycleState = "RUNNING" | "EXITED";
 
 export type ActivityState = "BUSY" | "WAITING_QUESTION" | "ERROR" | "RATE_LIMITED" | "IDLE";
 
-export type HarnessType = "claude-code" | "pi" | "codex" | "opencode" | "agy";
+export type HarnessType =
+  | "claude-code"
+  | "pi"
+  | "codex"
+  | "opencode"
+  | "agy"
+  | "copilot"
+  | "cursor"
+  | "dsh"
+  | "gemini"
+  | "grok"
+  | "grokbot"
+  | "muse"
+  | "t3-code";
 
 export type AgentPhase = "planning" | "editing" | "testing" | "debugging" | "investigating";
 
