@@ -197,6 +197,15 @@ pub struct TelemetryFrame {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<EventSource>,
 }
+impl TelemetryFrame {
+    /// The subagent inside this session that the event belongs to. A child session names itself in
+    /// every event, which makes it the session, not a subagent of it.
+    pub fn inner_subagent(&self) -> Option<&str> {
+        self.subagent_id
+            .as_deref()
+            .filter(|id| !id.is_empty() && *id != self.session_id)
+    }
+}
 /// Whether a session ID can only name one session anywhere, so copies on two machines are the
 /// same session. True for IDs holding a UUID and for OpenCode IDs. Shorter IDs may repeat.
 pub fn is_global_session_id(harness: &HarnessType, id: &str) -> bool {

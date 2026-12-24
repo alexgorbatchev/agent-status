@@ -309,6 +309,16 @@ pub fn distinct_subagents(db: &Connection, id: &str) -> Result<Vec<String>> {
         .query_map([id],|row|row.get(0))?.collect::<std::result::Result<_,_>>()?)
 }
 
+/// Whether this environment reported a process that has the session open while another runs it.
+pub fn has_open_copy(db: &Connection, agent: &str, environment: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM agent_environments
+            WHERE agent_id=? AND environment_id=? AND open_frame IS NOT NULL)",
+        [agent, environment],
+        |row| row.get(0),
+    )?)
+}
+
 /// The most recently recorded process that has the session open outside `environment`, on a
 /// machine that is still reporting. Its environment details are current.
 pub fn open_copy(

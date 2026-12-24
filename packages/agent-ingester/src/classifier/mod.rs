@@ -231,7 +231,7 @@ impl Classifier {
             agent.is_hidden = false;
             agent.hidden_at = None;
         }
-        let is_sub = frame.subagent_id.as_ref().is_some_and(|id| !id.is_empty());
+        let is_sub = frame.inner_subagent().is_some();
         update_metrics(&mut agent, frame, is_sub, &self.pricing);
         let mut context = self
             .contexts
@@ -309,7 +309,7 @@ impl Classifier {
         if let Some(context) = &context {
             known.extend(context.seen.iter().cloned());
         }
-        known.extend(frame.subagent_id.clone().filter(|id| !id.is_empty()));
+        known.extend(frame.inner_subagent().map(str::to_owned));
         agent.activity.subagent_count = agent
             .activity
             .subagent_count

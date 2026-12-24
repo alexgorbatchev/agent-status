@@ -98,42 +98,40 @@ enum Role {
     Ignored,
 }
 impl Role {
-    fn of_copy(agent: &AgentState, frame: &TelemetryFrame, is_edit: bool) -> Self {
+    fn of_copy(agent: &AgentState, frame: &TelemetryFrame, is_edit: bool, is_open: bool) -> Self {
         let is_running =
             agent.activity.lifecycle == LifecycleState::Running && !agent.environment.is_stale;
         match frame.event_type.as_str() {
             "run_exited" => Self::Ignored,
-            "run_started" if !is_own_process(frame) => Self::Ignored,
+            "run_started" if frame.inner_subagent().is_some() => Self::Ignored,
             "run_started" if is_running => Self::Ignored,
             "run_started" => Self::Successor,
-            // Another copy of a record we have is not new activity.
-            _ if !is_edit && frame.timestamp >= agent.activity.updated_at => Self::Successor,
+            // Another copy of a record we have is not new activity, and neither is a record that
+            // arrives after its process ended.
+            _ if is_open && !is_edit && frame.timestamp >= agent.activity.updated_at => {
+                Self::Successor
+            }
             _ => Self::Archive,
         }
     }
 }
-/// Whether a lifecycle event is about the session's own process. A subagent inside a session has
-/// its own ID; a child session that is itself a subagent names itself.
-fn is_own_process(frame: &TelemetryFrame) -> bool {
-    frame
-        .subagent_id
-        .as_ref()
-        .is_none_or(|id| id.is_empty() || *id == frame.session_id)
-}
 /// Drops what described the previous environment's processes. A turn end finishes a turn whose
 /// start this session already recorded.
 fn hand_over(activity: &mut AgentActivity, frame: &TelemetryFrame) {
-    // A root `run_started` opens its own run.
-    let opens_run = frame.event_type == "run_started"
-        && frame.subagent_id.as_ref().is_none_or(String::is_empty);
-    activity.current_run = (!opens_run).then(|| classifier::run(frame, frame.timestamp));
+    // `run_started` opens its own run.
+    activity.current_run =
+        (frame.event_type != "run_started").then(|| classifier::run(frame, frame.timestamp));
     activity.lifecycle = LifecycleState::Running;
-    activity.activity = if frame.event_type == "turn_end" {
+    let ends_turn = frame.event_type == "turn_end" && frame.inner_subagent().is_none();
+    activity.activity = if ends_turn {
         ActivityState::Busy
     } else {
         ActivityState::Idle
     };
     activity.active_subagents.clear();
+    activity.action.clear();
+    activity.phase = None;
+    activity.last_error = None;
     activity.active_tool = None;
     activity.active_target = None;
     activity.active_tool_started_at = None;
@@ -415,7 +413,12 @@ impl Ingestion {
                         role = if is_reopened {
                             Role::Successor
                         } else {
-                            Role::of_copy(agent, &frame, stored.is_some())
+                            Role::of_copy(
+                                agent,
+                                &frame,
+                                stored.is_some(),
+                                read::has_open_copy(&tx, &agent.id, environment)?,
+                            )
                         };
                         // Without both times, nothing shows that this copy's version is newer.
                         is_duplicate |= stored.as_ref().is_some_and(|stored| {
@@ -429,7 +432,7 @@ impl Ingestion {
                         agent.source_environments.sort();
                     }
                 }
-                if role == Role::Ignored && is_own_process(&frame) {
+                if role == Role::Ignored && frame.inner_subagent().is_none() {
                     let opened = (frame.event_type == "run_started").then_some(&frame);
                     write::save_open_copy(&tx, &frame.agent_id, environment, opened)?;
                 }
@@ -467,7 +470,9 @@ impl Ingestion {
                 let seen = if self.classifier.tracks(&frame.agent_id) {
                     Vec::new()
                 } else {
-                    read::distinct_subagents(&tx, &frame.agent_id)?
+                    let mut seen = read::distinct_subagents(&tx, &frame.agent_id)?;
+                    seen.retain(|id| *id != frame.session_id);
+                    seen
                 };
                 let outcome = if role == Role::Archive
                     && let Some(agent) = existing
@@ -508,7 +513,7 @@ impl Ingestion {
                 batch.up_to = frame.seq;
                 if frame.event_type == "run_exited"
                     && role == Role::Owner
-                    && is_own_process(&frame)
+                    && frame.inner_subagent().is_none()
                     && let Some(mut open) =
                         read::open_copy(&tx, &frame.agent_id, environment, clock)?
                 {

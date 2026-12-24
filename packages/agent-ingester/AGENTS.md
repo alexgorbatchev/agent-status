@@ -1,6 +1,6 @@
 ---
 created_on: 2026-10-14 12:27
-last_modified: 2026-12-23 17:05
+last_modified: 2026-12-23 17:22
 status: current
 ---
 
@@ -21,7 +21,7 @@ status: current
 - Check an event's source identity inside the ingestion transaction, before classification. Acknowledge a duplicate without changing state, totals or notifications. For a new revision, remove the previous contribution before adding the new one. Never make this optional.
 - Expire history only in observation mode. Without an explicit setting, continue the mode saved in the database, and fail startup on an invalid one, so a lost or mistyped setting never deletes an archive.
 - Bind a WebSocket connection to its first environment identity. Preserve replay deduplication and observer generation semantics.
-- Merge a session from another environment only when its ID is globally unique. The environment with newer activity takes over the run, workspace and focus. An older event from a copy adds history and tokens without touching live state. A handover clears the previous machine's subagents, tool and in-memory state. When the owner exits, a machine that still has the session open takes over. Apply another copy's version of a stored record only when both update times prove it newer. Sessions stored separately before this rule stay separate.
+- Merge a session from another environment only when its ID is globally unique. An environment that has the session open takes over the run, workspace and focus when it has newer activity. An older event from a copy adds history and tokens without touching live state. A handover clears the previous machine's subagents, tool and in-memory state. When the owner exits, a machine that still has the session open takes over. A child session names itself as the subagent of every event: use `TelemetryFrame::inner_subagent` to tell it from a subagent inside a session. Apply another copy's version of a stored record only when both update times prove it newer. Sessions stored separately before this rule stay separate.
 - Read fresh rows for summaries, timers, reconciliation, and HTTP mutations. Apply all background updates atomically. Reject summaries from an old context generation or run.
 - Keep completion sticky until acknowledged, dismissed, or replaced by a new root turn. Attention states outrank BUSY; terminal/error events clear in-flight state.
 - Store Pi `!command` events and resent prompts without touching turn state, timers, generations or summary context. No turn end follows them, so any change can leave a finished agent busy. Recognize a resent prompt by its stored record, never by comparing times.

@@ -1302,7 +1302,8 @@ async fn focus_follows_a_copied_session_and_each_machine_keeps_its_own_credentia
         }
         send(&mut laptop, "laptop", 1, "turn_start", 41).await;
         tokio::time::sleep(Duration::from_millis(5)).await;
-        send(&mut server, "server", 1, "turn_start", 42).await;
+        send(&mut server, "server", 1, "run_started", 42).await;
+        send(&mut server, "server", 2, "turn_start", 42).await;
         let result = focus(&fixture);
         let request = message(&mut server).await;
         assert_eq!(request["focusRequest"]["session"]["pid"], 42);

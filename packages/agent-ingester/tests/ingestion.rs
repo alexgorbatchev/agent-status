@@ -968,11 +968,14 @@ fn a_copy_that_continues_elsewhere_moves_the_live_session_and_adds_only_new_even
         .process_frames("laptop", &[copy("laptop", 4, "run_exited", "", 1500)], 1500)
         .unwrap();
     assert_eq!(shared(&ingest).activity.lifecycle, LifecycleState::Running);
-    // It takes the session back by continuing it.
+    // It takes the session back by opening and continuing it.
     ingest
         .process_frames(
             "laptop",
-            &[copy("laptop", 5, "turn_start", "4", 1600)],
+            &[
+                copy("laptop", 5, "run_started", "", 1550),
+                copy("laptop", 6, "turn_start", "4", 1600),
+            ],
             1600,
         )
         .unwrap();
@@ -1373,4 +1376,139 @@ fn a_machine_that_was_briefly_offline_can_take_its_open_session_back() {
     let agent = shared(&ingest);
     assert_eq!(agent.environment.id, "laptop");
     assert_eq!(agent.activity.lifecycle, LifecycleState::Running);
+}
+
+/// The session's own events name it as their subagent, as Codex, OpenCode and Antigravity child
+/// sessions do.
+fn as_child(mut frame: TelemetryFrame) -> TelemetryFrame {
+    frame.subagent_id.get_or_insert_with(|| SHARED.into());
+    frame
+}
+
+#[test]
+fn a_child_session_behaves_like_any_other_session_across_machines_and_restarts() {
+    const MACHINES: [&str; 3] = ["laptop", "server", "desktop"];
+    let mut random = 7_u64;
+    let mut next = |limit: usize| {
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (random >> 33) as usize % limit
+    };
+    for round in 0..200 {
+        let mut open = [false; 3];
+        let mut sequence = [0_i64; 3];
+        let mut steps = Vec::new();
+        for step in 0..12 {
+            let machine = next(3);
+            let kinds: &[&str] = if open[machine] {
+                &["turn_start", "turn_end", "tool_call", "run_exited", "inner"]
+            } else {
+                &["run_started"]
+            };
+            let kind = kinds[next(kinds.len())];
+            open[machine] = kind != "run_exited";
+            sequence[machine] += 1;
+            let time = 10_000 * (step + 1);
+            let event = if kind == "inner" { "tool_call" } else { kind };
+            let mut frame = copy(
+                MACHINES[machine],
+                sequence[machine],
+                event,
+                &step.to_string(),
+                time,
+            );
+            frame.data.title = None;
+            if kind == "inner" {
+                frame.subagent_id = Some("inner".into());
+            }
+            steps.push((machine, frame, next(4) == 0));
+        }
+        let run = |child: bool| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("state.sqlite");
+            let mut ingest = Ingestion::open(&path, Config::default()).unwrap();
+            let mut states = Vec::new();
+            for (machine, frame, restart) in &steps {
+                let frame = if child {
+                    as_child(frame.clone())
+                } else {
+                    frame.clone()
+                };
+                let time = frame.timestamp;
+                for name in MACHINES {
+                    let _ = ingest.heartbeat(name, time, 0);
+                }
+                ingest
+                    .process_frames(MACHINES[*machine], &[frame], time)
+                    .unwrap();
+                ingest.tick(time + 6_000).unwrap();
+                if *restart {
+                    ingest = Ingestion::open(&path, Config::default()).unwrap();
+                }
+                let agent = shared(&ingest);
+                states.push((agent.environment.id, agent.activity));
+            }
+            states
+        };
+        let (ordinary, child) = (run(false), run(true));
+        assert_eq!(ordinary, child, "round {round}: {steps:?}");
+        let (owner, activity) = ordinary.last().unwrap();
+        let is_open = open.contains(&true);
+        assert_eq!(
+            activity.lifecycle == LifecycleState::Running,
+            is_open,
+            "round {round}"
+        );
+        if is_open {
+            let machine = MACHINES.iter().position(|name| name == owner).unwrap();
+            assert!(open[machine], "round {round}: {owner} closed the session");
+        }
+    }
+}
+
+#[test]
+fn a_takeover_leaves_nothing_of_the_previous_machine_or_a_finished_turn() {
+    for child in [false, true] {
+        let own = |frame| if child { as_child(frame) } else { frame };
+        let inner = |environment: &str, seq, event: &str, id: &str, at| {
+            let mut frame = copy(environment, seq, event, id, at);
+            frame.subagent_id = Some("inner".into());
+            frame.data.tool_name = Some("Bash".into());
+            frame
+        };
+        let send = |ingest: &mut Ingestion, frame: TelemetryFrame| {
+            let (environment, time) = (frame.env_id.clone(), frame.timestamp);
+            ingest.process_frames(&environment, &[frame], time).unwrap();
+        };
+        // A failed subagent on the first machine, then the machine closes.
+        let mut ingest = ingester();
+        send(&mut ingest, own(copy("laptop", 1, "run_started", "", 1000)));
+        send(&mut ingest, own(copy("server", 1, "run_started", "", 1010)));
+        send(&mut ingest, inner("laptop", 2, "error", "1", 1100));
+        assert!(shared(&ingest).activity.last_error.is_some());
+        send(&mut ingest, own(copy("laptop", 3, "run_exited", "", 1200)));
+        let activity = shared(&ingest).activity;
+        assert_eq!(activity.activity, ActivityState::Idle, "child: {child}");
+        assert_eq!(activity.last_error, None, "child: {child}");
+        assert!(!activity.action.contains("inner"), "{}", activity.action);
+
+        // A record of the closed machine arrives late.
+        send(&mut ingest, own(copy("laptop", 4, "turn_end", "2", 1300)));
+        assert_eq!(shared(&ingest).environment.id, "server", "child: {child}");
+        assert_eq!(shared(&ingest).activity.usage.input, 10);
+
+        // A subagent's turn end takes over without marking the session busy.
+        let mut ingest = ingester();
+        send(&mut ingest, own(copy("laptop", 1, "run_started", "", 1000)));
+        send(&mut ingest, own(copy("server", 1, "run_started", "", 1010)));
+        send(&mut ingest, inner("server", 2, "turn_end", "1", 1100));
+        let agent = shared(&ingest);
+        assert_eq!(agent.environment.id, "server");
+        assert_eq!(
+            agent.activity.activity,
+            ActivityState::Idle,
+            "child: {child}"
+        );
+    }
 }
