@@ -1,6 +1,6 @@
 {
   "C01": {
-    "src/components/AgentCard.tsx": "83965f06f8ad"
+    "src/components/AgentCard.tsx": "8b238036409d"
   },
   "C02": {
     "src/components/AgentCard.tsx#const HARNESS_LABELS": "620115862a95",
@@ -64,7 +64,7 @@
     "src/components/StatusBadge.tsx#activity === \"IDLE\" && Boolean(hasUnseenCompletion)": "eb2ed873a233"
   },
   "C17": {
-    "src/components/AgentCard.tsx#freshness === \"stale\" &&": "4763a3266203",
+    "src/components/AgentCard.tsx#freshness === \"stale\" &&": "7f7cf6b33749",
     "src/utils/agentUtils.ts#export function getIdleFreshness(": "a6c81fe273c8"
   },
   "C18": {
@@ -288,6 +288,6 @@
     "src/components/TokensDialog.tsx#{loadState === \"ready\" && tokens.length === 0 && (": "9d38f83fafe1"
   },
   "shared": {
-    "src/theme.css": "f71c6c4b4e68"
+    "src/theme.css": "d8e17e0b912c"
   }
 }

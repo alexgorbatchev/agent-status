@@ -32,7 +32,7 @@ pub struct SessionRecord {
 }
 fn open(path: &Path, cancel: &CancellationToken) -> Result<Connection> {
     check_cancel(cancel)?;
-    let db = agent_status_store::open_reader(path)?;
+    let mut db = agent_status_store::open_reader(path)?;
     let token = cancel.clone();
     db.progress_handler(1000, Some(move || token.is_cancelled()))?;
     Ok(db)

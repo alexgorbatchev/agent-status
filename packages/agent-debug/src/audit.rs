@@ -271,7 +271,7 @@ pub struct LiveProcesses {
 pub fn capture(cancel: &CancellationToken, now: i64) -> Result<LiveProcesses> {
     use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
     check_cancel(cancel)?;
-    let mut system = System::new();
+    let mut system = System::new().map_err(io::Error::other)?;
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,

@@ -284,7 +284,8 @@ async fn initialize(
         .with_reqwest(transport)
         .with_adapter_kind(spec.adapter)
         .with_auth_resolver_fn(move |_| Ok(Some(auth.clone())))
-        .build();
+        .build()
+        .map_err(ProviderInitError::Resolver)?;
     let mut target = client
         .resolve_service_target(ModelIden::new(spec.adapter, spec.model.clone()))
         .await

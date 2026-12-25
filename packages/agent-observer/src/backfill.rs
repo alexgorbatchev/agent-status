@@ -95,7 +95,7 @@ fn key(source: &SessionSource) -> String {
         digest.update(part);
         digest.update([0]);
     }
-    format!("{:x}", digest.finalize())
+    base16ct::lower::encode_string(&digest.finalize())
 }
 
 /// Imports while the ingester keeps an archive, and starts again for another database.

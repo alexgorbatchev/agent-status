@@ -9,7 +9,7 @@ description = "Read-only Agent Status queries and live event streams"
 [dependencies]
 agent-common = { path = "../agent-common" }
 agent-status-store = { path = "../agent-status-store" }
-cli-command-kit = { git = "https://github.com/alexgorbatchev/cli-command-kit-rust.git", rev = "8f4941c04d0b34f94c000dad61c11c307380ea93" }
+cli-command-kit = { git = "https://github.com/alexgorbatchev/cli-command-kit-rust.git", rev = "775644e5995526d56377c695bb55904b4fafdc0b" }
 axum = { version = "0.8", features = ["ws"] }
 clap = { version = "4", features = ["string"] }
 clap_complete = "4"
@@ -20,7 +20,7 @@ goglob = { version = "0.2", default-features = false }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy", "json", "stream"] }
-rusqlite = { version = "0.39", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = "0.6"
@@ -35,6 +35,6 @@ url = "2"
 
 [dev-dependencies]
 tempfile = "3"
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

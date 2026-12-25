@@ -213,8 +213,8 @@ fn local_project(root: &Path) -> ProjectInfo {
         .unwrap_or_else(|| "default".into());
     ProjectInfo {
         id: format!(
-            "local/{name}/{:x}",
-            Sha256::digest(root.as_os_str().as_encoded_bytes())
+            "local/{name}/{}",
+            base16ct::lower::encode_string(&Sha256::digest(root.as_os_str().as_encoded_bytes()))
         ),
         name,
         canonical_root: root.to_string_lossy().into_owned(),
@@ -232,7 +232,7 @@ pub fn normalize_origin_url(raw: &str) -> Option<String> {
         let path = path.strip_suffix(".git").unwrap_or(path);
         return (!host.is_empty() && !path.is_empty()).then(|| format!("{host}/{path}"));
     }
-    let url = gix_url::parse(raw.trim().into()).ok()?;
+    let url = gix_url::parse(raw.trim()).ok()?;
     let host = url.host()?;
     let path = std::str::from_utf8(url.path.as_ref())
         .ok()?

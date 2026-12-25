@@ -153,7 +153,7 @@ pub fn extract(frame: &TelemetryFrame) -> Vec<Observation> {
             .replace('>', "\\u003e")
             .replace('\u{2028}', "\\u2028")
             .replace('\u{2029}', "\\u2029");
-        let id = format!("{:x}", Sha256::digest(encoded.as_bytes()));
+        let id = base16ct::lower::encode_string(&Sha256::digest(encoded.as_bytes()));
         observations.push(Observation {
             id,
             kind: kind.into(),

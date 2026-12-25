@@ -942,7 +942,7 @@ describe("AgentCard Component", () => {
     });
   });
 
-  describe("idle freshness tiers and visual dimming", () => {
+  describe("idle freshness tiers and styling", () => {
     it("sets data-freshness='fresh' on active RUNNING BUSY agents", () => {
       const html = renderToStaticMarkup(<AgentCard agent={fixture_agentStateRunning} />);
       expect(html).toContain('data-freshness="fresh"');
@@ -977,7 +977,7 @@ describe("AgentCard Component", () => {
       expect(html).not.toContain("bg-slate-950/40");
     });
 
-    it("sets data-freshness='stale' and applies dimming classes on RUNNING IDLE agents updated >= 2h ago", () => {
+    it("marks stale running agents and keeps their card content at full opacity", () => {
       const agent = factory_agentState({
         activity: {
           ...fixture_agentStateRunning.activity,
@@ -988,7 +988,11 @@ describe("AgentCard Component", () => {
       });
       const html = renderToStaticMarkup(<AgentCard agent={agent} />);
       expect(html).toContain('data-freshness="stale"');
-      expect(html).toContain("opacity-60 bg-slate-950/40 border-slate-800/50 hover:opacity-100");
+      const match = html.match(/<div data-testid="AgentCard"[^>]*class="([^"]+)"/);
+      assert(match);
+      const classes = match[1].split(" ");
+      expect(classes).toContain("bg-slate-950/40");
+      expect(classes).not.toContain("opacity-60");
     });
 
     it("sets data-freshness='fresh' on finished EXITED agents", () => {

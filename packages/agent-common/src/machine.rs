@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub fn environment_id(machine: &str, uid: &str) -> String {
-    format!("{:x}", Sha256::digest(format!("{machine}:{uid}")))[..16].to_owned()
+    base16ct::lower::encode_string(&Sha256::digest(format!("{machine}:{uid}")))[..16].to_owned()
 }
 
 /// A strong identity requires a platform machine ID and a resolved account.

@@ -87,18 +87,6 @@ mod tests {
         let (_dir, db) = database();
         let token = CancellationToken::new();
         let (started, running) = mpsc::sync_channel(1);
-        let mut started = Some(started);
-        db.connection()
-            .progress_handler(
-                1000,
-                Some(move || {
-                    if let Some(started) = started.take() {
-                        started.send(()).unwrap();
-                    }
-                    false
-                }),
-            )
-            .unwrap();
         thread::scope(|scope| {
             let cancellation = token.clone();
             let canceller = scope.spawn(move || {
@@ -106,7 +94,19 @@ mod tests {
                 cancellation.cancel();
             });
             let result = query(&token, &db, |db| {
-                let result = db.connection().query_row("WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000) SELECT sum(x) FROM n", [], |row| row.get::<_, i64>(0));
+                let mut statement = db.connection().prepare(
+                    "WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT x FROM n",
+                )?;
+                let mut rows = statement.query([])?;
+                assert!(rows.next()?.is_some());
+                started.send(()).unwrap();
+                let result = loop {
+                    match rows.next() {
+                        Ok(Some(_)) => {}
+                        Ok(None) => break Ok(()),
+                        Err(error) => break Err(error),
+                    }
+                };
                 assert!(
                     matches!(&result, Err(rusqlite::Error::SqliteFailure(error, _)) if error.code == rusqlite::ErrorCode::OperationInterrupted),
                     "{result:?}"

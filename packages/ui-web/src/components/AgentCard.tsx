@@ -171,7 +171,7 @@ export function AgentCard({
                   : "border-slate-800 hover:border-slate-700",
         agent.isHidden && "border-dashed border-slate-700/60 opacity-60 hover:opacity-100",
         !agent.isHidden && isFinished && "opacity-60 hover:opacity-100",
-        freshness === "stale" && "opacity-60 bg-slate-950/40 border-slate-800/50 hover:opacity-100",
+        freshness === "stale" && "bg-slate-950/40 border-slate-800/50",
       )}
     >
       <div data-testid="AgentCard--body">
