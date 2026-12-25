@@ -2,8 +2,13 @@ import type { StorybookConfig } from "@storybook/react-vite";
 import tailwindcss from "@tailwindcss/vite";
 import { mergeConfig } from "vite";
 
+const interactionTests = process.env.AGENT_STATUS_STORYBOOK_TEST === "1";
+
 const config: StorybookConfig = {
   stories: ["../src/**/*.stories.tsx"],
+  // The Playwright previews share one server but don't need the docs synchronization service.
+  features: interactionTests ? { docgenServer: false } : undefined,
+  typescript: interactionTests ? { reactDocgen: false } : undefined,
   framework: {
     name: "@storybook/react-vite",
     options: {},

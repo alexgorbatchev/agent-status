@@ -21,6 +21,7 @@ export default defineConfig({
     cwd: resolve(import.meta.dirname, ".."),
     command: `bun ./node_modules/.bin/storybook dev --ci --no-open --host 127.0.0.1 --port ${port} --exact-port`,
     url: `http://127.0.0.1:${port}/index.json`,
+    env: { AGENT_STATUS_STORYBOOK_TEST: "1" },
     reuseExistingServer: false,
     timeout: 120_000,
     gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },

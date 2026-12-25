@@ -20,8 +20,17 @@ test("Storybook play tests", async ({ baseURL }) => {
       const messages: string[] = [];
       warnings.set(page, messages);
       page.on("console", (message) => {
-        // Storybook 10 emits this deprecation from the runner's story-context API.
+        // The runner's story-context API still triggers this warning in Storybook 11.
         if (message.text() === "Accessing the Story Store is deprecated and will be removed in 9.0") return;
+        // Storybook 11.1 reads its own deprecated global while serializing interaction events.
+        if (
+          message.type() === "warning" &&
+          message.location().url.includes("/node_modules/storybook/dist/preview/") &&
+          message.text() ===
+            "`@storybook/global` is deprecated and will be removed in Storybook 12, use `globalThis` instead. See https://github.com/storybookjs/storybook/blob/next/MIGRATION.md#storybookglobal-is-deprecated"
+        ) {
+          return;
+        }
         if (message.type() === "warning" || message.type() === "error") messages.push(message.text());
       });
       await page.route("**/api/v1/events?*", (route) =>
