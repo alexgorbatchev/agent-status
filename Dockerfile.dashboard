@@ -7,7 +7,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lock
 COPY packages/ui-web/src ./src
 RUN bun run build
 
-FROM caddy:2.10.2-alpine
+FROM caddy:2.11.9-alpine
 COPY --from=build /ui/dist/ /srv/
 USER 10001:10001
 EXPOSE 8080

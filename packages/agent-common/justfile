@@ -18,6 +18,8 @@ lint:
 
 coverage:
     mkdir -p .tmp
-    cargo llvm-cov --package agent-common --locked --all-targets --fail-under-lines 90
+    # The ingester and observer compile this crate with local-focus. Keep their objects out of the default-feature report.
+    CARGO_LLVM_COV_TARGET_DIR="${CARGO_LLVM_COV_TARGET_DIR:-${CARGO_TARGET_DIR:-$PWD/../../target}/llvm-cov-target}/agent-common" \
+        cargo llvm-cov --package agent-common --locked --all-targets --fail-under-lines 90
 
 check: lint test coverage
