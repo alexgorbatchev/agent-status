@@ -231,7 +231,7 @@ fn retention_mode_comes_from_the_flag_then_the_environment_and_rejects_unknown_v
         )
         .map(|action| match action {
             Action::Serve(options) => options.retention,
-            Action::Printed => panic!("expected daemon options"),
+            Action::Printed | Action::Compact(_) => panic!("expected daemon options"),
         })
     };
     assert_eq!(mode(&[], None).unwrap(), None);
@@ -249,4 +249,165 @@ fn retention_mode_comes_from_the_flag_then_the_environment_and_rejects_unknown_v
         error.contains("AGENT_STATUS_RETENTION_MODE") && error.contains("observation or archival"),
         "{error}"
     );
+}
+
+#[test]
+fn archival_event_retention_defaults_to_180d_supports_days_and_zero_and_rejects_bad_env() {
+    use std::time::Duration;
+    let retention = |args: &[&str], environment: Option<&str>| {
+        cli::parse_with_env(
+            std::iter::once("agent-ingester").chain(args.iter().copied()),
+            Mode::Agent,
+            &mut Vec::new(),
+            |name| {
+                (name == "AGENT_STATUS_ARCHIVAL_EVENT_RETENTION")
+                    .then(|| environment.map(Into::into))
+                    .flatten()
+            },
+            Paths::new(None),
+        )
+        .map(|action| match action {
+            Action::Serve(options) => options.archival_event_retention,
+            Action::Printed | Action::Compact(_) => panic!("expected daemon options"),
+        })
+    };
+    assert_eq!(
+        retention(&[], None).unwrap(),
+        Duration::from_secs(180 * 24 * 3600)
+    );
+    assert_eq!(
+        retention(&[], Some("90d")).unwrap(),
+        Duration::from_secs(90 * 24 * 3600)
+    );
+    assert_eq!(retention(&[], Some("0")).unwrap(), Duration::ZERO);
+    assert_eq!(
+        retention(&["--archival-event-retention", "48h"], Some("90d")).unwrap(),
+        Duration::from_secs(48 * 3600)
+    );
+    let error = retention(&[], Some("notaduration"))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("AGENT_STATUS_ARCHIVAL_EVENT_RETENTION"),
+        "{error}"
+    );
+}
+
+#[test]
+fn compact_subcommand_scrubs_and_compacts_database_in_human_and_agent_modes() {
+    use agent_common::types::*;
+    use agent_status_store::{open_writer, read, write};
+    let dir = tempfile::tempdir().unwrap();
+    let src_path = dir.path().join("src.db");
+    let dst_human = dir.path().join("dst-human.db");
+    let dst_agent = dir.path().join("dst-agent.db");
+
+    let mut db = open_writer(&src_path).unwrap();
+    let agent = AgentState {
+        id: "env:codex:s1".into(),
+        session_id: "s1".into(),
+        harness: HarnessType::Codex,
+        environment: EnvironmentInfo {
+            id: "env".into(),
+            label: "Local".into(),
+            hostname: "host".into(),
+            platform: "linux".into(),
+            user: "user".into(),
+            last_heartbeat_at: 1000,
+            ..Default::default()
+        },
+        project: ProjectInfo {
+            id: "p".into(),
+            name: "P".into(),
+            canonical_root: "/p".into(),
+        },
+        workspace: WorkspaceInfo {
+            branch: "main".into(),
+            cwd: "/p".into(),
+            ..Default::default()
+        },
+        activity: AgentActivity {
+            lifecycle: LifecycleState::Exited,
+            activity: ActivityState::Idle,
+            first_started_at: 1000,
+            updated_at: 2000,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let tx = db.transaction().unwrap();
+    write::save_agent(&tx, &agent).unwrap();
+    let fake_b64 = "q6ur".repeat(1024);
+    let frame = TelemetryFrame {
+        agent_id: agent.id.clone(),
+        harness: HarnessType::Codex,
+        event_type: "tool_result".into(),
+        timestamp: 2_000_000_000_000,
+        data: EventData {
+            images: vec![Image {
+                media_type: "image/png".into(),
+                data: fake_b64,
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    write::record_event(&tx, &frame, &Default::default()).unwrap();
+    tx.commit().unwrap();
+    drop(db);
+
+    let Action::Compact(options) = cli::parse_with_env(
+        [
+            "agent-ingester",
+            "compact",
+            "--input",
+            src_path.to_str().unwrap(),
+            "--output",
+            dst_human.to_str().unwrap(),
+            "--event-retention",
+            "0",
+        ],
+        Mode::Human,
+        &mut Vec::new(),
+        |_| None,
+        Paths::new(None),
+    )
+    .unwrap() else {
+        panic!("expected compact action")
+    };
+    let mut human_out = Vec::new();
+    let report = cli::run_compact(&options, Mode::Human, &mut human_out).unwrap();
+    assert_eq!(report.sanitize.images_stripped, 1);
+    let human_text = String::from_utf8(human_out).unwrap();
+    assert!(human_text.contains("Compacted "), "{human_text}");
+    assert!(human_text.contains("1 images stripped"), "{human_text}");
+
+    let binary = env!("CARGO_BIN_EXE_agent-ingester");
+    let output = std::process::Command::new(binary)
+        .env("AGENT", "1")
+        .args([
+            "compact",
+            "--input",
+            src_path.to_str().unwrap(),
+            "--output",
+            dst_agent.to_str().unwrap(),
+            "--event-retention",
+            "0",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let agent_text = String::from_utf8(output.stdout).unwrap();
+    assert!(agent_text.contains("images_stripped=1"), "{agent_text}");
+
+    let compacted = agent_status_store::open_reader(&dst_agent).unwrap();
+    let events = read::events(&compacted, &agent.id, 10, 0, None, 2_000_000_000_000).unwrap();
+    assert_eq!(events.len(), 1);
+    assert!(events[0].data.images[0].data.is_empty());
 }

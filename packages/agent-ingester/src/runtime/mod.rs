@@ -66,7 +66,8 @@ impl Daemon {
         let summary = Arc::new(Summarizer::new(options.summarizer).await?);
         startup(&summary);
         options.classifier.summarize = !summary.is_disabled();
-        let ingestion = Ingestion::open(&options.database, options.classifier)?;
+        let mut ingestion = Ingestion::open(&options.database, options.classifier)?;
+        ingestion.set_archival_event_retention(options.archival_event_retention);
         let owner = Owner::start(ingestion)?;
         let publisher = match Publisher::bind(&options.notify_socket).await {
             Ok(publisher) => Arc::new(publisher),

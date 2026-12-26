@@ -15,6 +15,7 @@ dependencies = [
  "agent-parser",
  "agent-watcher",
  "base16ct",
+ "base64 0.23.1",
  "chrono",
  "dirs",
  "flate2",
@@ -211,6 +212,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror",
+ "zstd",
 ]
 
 [[package]]

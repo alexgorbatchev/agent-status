@@ -168,35 +168,79 @@ pub fn record_event(
     frame: &TelemetryFrame,
     contribution: &Contribution,
 ) -> Result<i64> {
-    let data = serde_json::to_string(&frame.data)?;
+    record_event_with_storage(tx, frame, contribution, true)
+}
+
+/// Like [`record_event`], but when `store_event` is `false` (for expired archival history) omits
+/// the raw `telemetry_events` row while still recording usage observations and source identity.
+pub fn record_event_with_storage(
+    tx: &Transaction<'_>,
+    frame: &TelemetryFrame,
+    contribution: &Contribution,
+    store_event: bool,
+) -> Result<i64> {
     let stored = read::event_source(tx, frame)?;
-    let previous = stored.as_ref().map(|stored| stored.event_id);
-    let replaced = match previous {
-        Some(id) => {
-            execute(
-                tx,
-                "UPDATE telemetry_events SET event_type=?,timestamp=?,data_json=? WHERE id=?",
-                params![frame.event_type, frame.timestamp, data, id],
-            )? > 0
+    let previous = stored
+        .as_ref()
+        .map(|stored| stored.event_id)
+        .filter(|&id| id > 0);
+    let id = if store_event {
+        let data = serde_json::to_string(&frame.data)?;
+        let encoded = crate::payload::encode_json(&data)?;
+        let cols = crate::payload::store_encoded(tx, &encoded)?;
+        let old_sha: Option<Vec<u8>> = match previous {
+            Some(id) => tx
+                .prepare_cached("SELECT blob_sha256 FROM telemetry_events WHERE id=?")?
+                .query_row([id], |row| row.get(0))
+                .optional()?
+                .flatten(),
+            None => None,
+        };
+        let replaced = match previous {
+            Some(id) => {
+                execute(
+                    tx,
+                    "UPDATE telemetry_events SET event_type=?,timestamp=?,data_json=?,data_blob=?,blob_sha256=? WHERE id=?",
+                    params![
+                        frame.event_type,
+                        frame.timestamp,
+                        cols.data_json,
+                        cols.data_blob,
+                        cols.blob_sha256,
+                        id
+                    ],
+                )? > 0
+            }
+            None => false,
+        };
+        if replaced && let Some(old_sha) = old_sha {
+            crate::payload::release_blob(tx, &old_sha)?;
         }
-        None => false,
-    };
-    let id = match previous {
-        Some(id) if replaced => id,
-        _ => {
-            execute(
-                tx,
-                "INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES(?,?,?,?,?)",
-                params![
-                    frame.agent_id,
-                    frame.subagent_id,
-                    frame.event_type,
-                    frame.timestamp,
-                    data
-                ],
-            )?;
-            tx.last_insert_rowid()
+        match previous {
+            Some(id) if replaced => id,
+            _ => {
+                execute(
+                    tx,
+                    "INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json,data_blob,blob_sha256) VALUES(?,?,?,?,?,?,?)",
+                    params![
+                        frame.agent_id,
+                        frame.subagent_id,
+                        frame.event_type,
+                        frame.timestamp,
+                        cols.data_json,
+                        cols.data_blob,
+                        cols.blob_sha256
+                    ],
+                )?;
+                tx.last_insert_rowid()
+            }
         }
+    } else {
+        if let Some(prev_id) = previous {
+            crate::payload::release_blobs_where(tx, "id=?", [prev_id])?;
+            execute(tx, "DELETE FROM telemetry_events WHERE id=?", [prev_id])?;
+        }
+        0
     };
     for observation in stored.iter().flat_map(|stored| &stored.observations) {
         execute(
@@ -274,21 +318,29 @@ pub fn restore_event(
         .as_ref()
         .filter(|source| source.revision == stored.revision);
     let Some(source) = source else { return Ok(()) };
-    let is_stored: bool = tx
-        .prepare_cached("SELECT EXISTS(SELECT 1 FROM telemetry_events WHERE id=?)")?
-        .query_row([stored.event_id], |row| row.get(0))?;
+    let is_stored: bool = if stored.event_id > 0 {
+        tx.prepare_cached("SELECT EXISTS(SELECT 1 FROM telemetry_events WHERE id=?)")?
+            .query_row([stored.event_id], |row| row.get(0))?
+    } else {
+        false
+    };
     if is_stored {
         return Ok(());
     }
+    let data = serde_json::to_string(&frame.data)?;
+    let encoded = crate::payload::encode_json(&data)?;
+    let cols = crate::payload::store_encoded(tx, &encoded)?;
     execute(
         tx,
-        "INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json) VALUES(?,?,?,?,?)",
+        "INSERT INTO telemetry_events(agent_id,subagent_id,event_type,timestamp,data_json,data_blob,blob_sha256) VALUES(?,?,?,?,?,?,?)",
         params![
             frame.agent_id,
             frame.subagent_id,
             frame.event_type,
             frame.timestamp,
-            serde_json::to_string(&frame.data)?
+            cols.data_json,
+            cols.data_blob,
+            cols.blob_sha256
         ],
     )?;
     execute(
@@ -307,6 +359,11 @@ pub fn restore_event(
 /// Removes events that cannot be recognized when their session is imported. Returns what the
 /// remaining events add to the agent's totals.
 pub fn remove_unsourced(tx: &Transaction<'_>, agent: &str) -> Result<Contribution> {
+    crate::payload::release_blobs_where(
+        tx,
+        "agent_id=?1 AND event_type NOT IN ('run_started','run_exited') AND id NOT IN (SELECT event_id FROM event_sources WHERE agent_id=?1)",
+        [agent],
+    )?;
     tx.execute(
         "DELETE FROM telemetry_events WHERE agent_id=?1 AND event_type NOT IN ('run_started','run_exited')
         AND id NOT IN (SELECT event_id FROM event_sources WHERE agent_id=?1)",
@@ -543,11 +600,24 @@ pub fn save_retention(tx: &Transaction<'_>, retention: Retention) -> Result<()> 
     Ok(())
 }
 
-/// Retention covers telemetry, agents, and runs only; ingest tokens are never pruned.
-pub fn prune(tx: &Transaction<'_>, events_before: i64, agents_before: i64) -> Result<()> {
-    tx.execute(
+/// Deletes raw telemetry events older than `events_before` while keeping sessions, totals,
+/// event sources, usage observations, and ingest tokens intact.
+pub fn prune_events(tx: &Transaction<'_>, events_before: i64) -> Result<usize> {
+    crate::payload::release_blobs_where(tx, "timestamp<?", [events_before])?;
+    let removed = tx.execute(
         "DELETE FROM telemetry_events WHERE timestamp<?",
         [events_before],
+    )?;
+    Ok(removed)
+}
+
+/// Retention covers telemetry, agents, and runs only; ingest tokens are never pruned.
+pub fn prune(tx: &Transaction<'_>, events_before: i64, agents_before: i64) -> Result<()> {
+    prune_events(tx, events_before)?;
+    crate::payload::release_blobs_where(
+        tx,
+        "agent_id IN (SELECT id FROM agents WHERE updated_at<?)",
+        [agents_before],
     )?;
     tx.execute("DELETE FROM agents WHERE updated_at<?", [agents_before])?;
     tx.execute("DELETE FROM runs WHERE (ended_at IS NOT NULL AND ended_at<?) OR agent_id NOT IN (SELECT id FROM agents)",[agents_before])?;

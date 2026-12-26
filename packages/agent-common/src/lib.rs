@@ -8,5 +8,6 @@ pub mod logging;
 #[cfg(feature = "local-focus")]
 pub mod machine;
 pub mod models;
+pub mod payload;
 pub mod types;
 pub mod usage;

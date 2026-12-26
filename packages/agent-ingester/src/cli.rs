@@ -1,20 +1,22 @@
 //! Native command parsing and service configuration.
 use crate::{
     classifier,
-    config::{Paths, duration, nonempty},
+    config::{DEFAULT_ARCHIVAL_EVENT_RETENTION, Paths, duration, nonempty, retention_duration},
     summarizer::{self, DisableSource},
 };
 use agent_common::types::Retention;
+use agent_status_store::compact::{CompactOptions as StoreCompactOptions, compact_database};
 use clap::{Arg, ArgAction, Command, parser::ValueSource};
 use cli_command_kit::{HelpOptions, Mode};
 use std::{
     ffi::OsString,
     io::{self, Write},
     path::PathBuf,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const RETENTION_VARIABLE: &str = "AGENT_STATUS_RETENTION_MODE";
+const ARCHIVAL_EVENT_RETENTION_VARIABLE: &str = "AGENT_STATUS_ARCHIVAL_EVENT_RETENTION";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -22,6 +24,8 @@ pub enum Error {
     Arguments(#[from] clap::Error),
     #[error("{0}")]
     Io(#[from] io::Error),
+    #[error(transparent)]
+    Store(#[from] agent_status_store::Error),
     #[error(transparent)]
     Runtime(#[from] crate::runtime::Error),
 }
@@ -31,6 +35,8 @@ pub struct Options {
     pub database: PathBuf,
     /// Absent continues the mode saved in the database.
     pub retention: Option<Retention>,
+    /// Maximum age for raw telemetry events in archival mode (`Duration::ZERO` disables expiry).
+    pub archival_event_retention: Duration,
     pub notify_socket: PathBuf,
     pub herdr_socket: PathBuf,
     pub classifier: classifier::Config,
@@ -39,9 +45,16 @@ pub struct Options {
     pub log_dir: PathBuf,
     pub log_file: PathBuf,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompactOptions {
+    pub input: PathBuf,
+    pub output: PathBuf,
+    pub event_retention: Duration,
+}
 pub enum Action {
     Printed,
     Serve(Box<Options>),
+    Compact(CompactOptions),
 }
 pub fn help_options() -> HelpOptions {
     HelpOptions {
@@ -124,6 +137,14 @@ pub fn command(mode: Mode) -> Command {
                 .help("observation expires history, archival keeps it; defaults to the database's last mode, then observation"),
         )
         .arg(
+            Arg::new("archival-event-retention")
+                .long("archival-event-retention")
+                .default_value("180d")
+                .allow_hyphen_values(true)
+                .value_parser(retention_duration)
+                .help("How long archival mode keeps raw telemetry events before expiring them (sessions and totals stay); 0 disables expiry"),
+        )
+        .arg(
             Arg::new("log-level")
                 .long("log-level")
                 .default_value("info")
@@ -133,6 +154,33 @@ pub fn command(mode: Mode) -> Command {
                         .map_err(|error| error.to_string())
                 })
                 .help("Minimum log level"),
+        )
+        .subcommand(
+            Command::new("compact")
+                .about("Scrub inline images, cap oversized text, compress, deduplicate, and compact a database into a new file")
+                .arg(
+                    Arg::new("input")
+                        .short('i')
+                        .long("input")
+                        .default_value("")
+                        .hide_default_value(true)
+                        .help("Source SQLite database path; defaults to the standard runtime database path"),
+                )
+                .arg(
+                    Arg::new("output")
+                        .short('o')
+                        .long("output")
+                        .required(true)
+                        .help("Destination SQLite database path (must not already exist)"),
+                )
+                .arg(
+                    Arg::new("event-retention")
+                        .long("event-retention")
+                        .default_value("180d")
+                        .allow_hyphen_values(true)
+                        .value_parser(retention_duration)
+                        .help("Expire raw telemetry events older than this age while keeping sessions and totals (0 keeps all)"),
+                ),
         )
         .subcommand(
             Command::new("completion")
@@ -157,7 +205,9 @@ pub fn parse(
         |name| match std::env::var(name) {
             Ok(value) => Some(value),
             // Reject a corrupted mode instead of treating it as absent, which could expire history.
-            Err(std::env::VarError::NotUnicode(value)) if name == RETENTION_VARIABLE => {
+            Err(std::env::VarError::NotUnicode(value))
+                if matches!(name, RETENTION_VARIABLE | ARCHIVAL_EVENT_RETENTION_VARIABLE) =>
+            {
                 Some(value.to_string_lossy().into_owned())
             }
             Err(_) => None,
@@ -187,6 +237,25 @@ pub fn parse_with_env(
     };
     if cli_command_kit::write_skill(&command(mode), &matches, &help_options(), &mut output)? {
         return Ok(Action::Printed);
+    }
+    if let Some(("compact", sub)) = matches.subcommand() {
+        let input = sub
+            .get_one::<String>("input")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| paths.database(&lookup));
+        let output = PathBuf::from(
+            sub.get_one::<String>("output")
+                .expect("required output argument"),
+        );
+        let event_retention = *sub
+            .get_one::<Duration>("event-retention")
+            .expect("duration argument");
+        return Ok(Action::Compact(CompactOptions {
+            input,
+            output,
+            event_retention,
+        }));
     }
     if let Some(("completion", matches)) = matches.subcommand() {
         if let Some((name, _)) = matches.subcommand() {
@@ -261,6 +330,20 @@ pub fn parse_with_env(
                 )
             })?,
     };
+    let archival_event_retention = if flag("archival-event-retention") {
+        *matches
+            .get_one::<Duration>("archival-event-retention")
+            .expect("duration argument")
+    } else if let Some(value) = nonempty(&lookup, ARCHIVAL_EVENT_RETENTION_VARIABLE) {
+        retention_duration(&value).map_err(|error| {
+            root.error(
+                clap::error::ErrorKind::InvalidValue,
+                format!("{ARCHIVAL_EVENT_RETENTION_VARIABLE}: {error}"),
+            )
+        })?
+    } else {
+        DEFAULT_ARCHIVAL_EVENT_RETENTION
+    };
     let summarizer = summarizer::Config::from_lookup(disabled, |environment| {
         let override_flag = match environment {
             "LITELLM_BASE_URL" | "OPENAI_BASE_URL" => Some("litellm-url"),
@@ -290,6 +373,7 @@ pub fn parse_with_env(
             paths.notify_socket(&lookup)
         },
         retention,
+        archival_event_retention,
         herdr_socket: paths.herdr_socket(&lookup),
         classifier: classifier::Config {
             idle_grace,
@@ -328,6 +412,71 @@ pub fn logging_options(
         file,
     )
 }
+pub fn run_compact(
+    options: &CompactOptions,
+    mode: Mode,
+    output: &mut impl Write,
+) -> Result<agent_status_store::compact::CompactReport, Error> {
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .try_into()
+        .unwrap_or(i64::MAX);
+    let max_event_age_ms = (!options.event_retention.is_zero())
+        .then(|| i64::try_from(options.event_retention.as_millis()).unwrap_or(i64::MAX));
+    let report = compact_database(
+        &options.input,
+        &options.output,
+        &StoreCompactOptions {
+            max_event_age_ms,
+            now_ms,
+            ..Default::default()
+        },
+        |_| {},
+    )?;
+    if mode == Mode::Agent {
+        writeln!(
+            output,
+            "source_bytes={} output_bytes={} events_read={} events_kept={} events_expired={} images_stripped={} fields_truncated={} blobs_unique={} blobs_deduplicated={}",
+            report.source_bytes,
+            report.output_bytes,
+            report.events_read,
+            report.events_kept,
+            report.events_expired,
+            report.sanitize.images_stripped,
+            report.sanitize.fields_truncated,
+            report.blobs_unique,
+            report.blobs_deduplicated
+        )?;
+    } else {
+        let saved = report.source_bytes.saturating_sub(report.output_bytes);
+        let pct = if report.source_bytes > 0 {
+            (saved as f64 / report.source_bytes as f64) * 100.0
+        } else {
+            0.0
+        };
+        writeln!(
+            output,
+            "Compacted {} -> {}\n  Size: {} -> {} bytes ({:.1}% saved)\n  Events: {} read, {} kept, {} expired\n  Sanitized: {} images stripped ({} bytes), {} fields truncated\n  Blobs: {} unique, {} deduplicated",
+            options.input.display(),
+            options.output.display(),
+            report.source_bytes,
+            report.output_bytes,
+            pct,
+            report.events_read,
+            report.events_kept,
+            report.events_expired,
+            report.sanitize.images_stripped,
+            report.sanitize.image_bytes_removed,
+            report.sanitize.fields_truncated,
+            report.blobs_unique,
+            report.blobs_deduplicated
+        )?;
+    }
+    Ok(report)
+}
+
 pub struct Console<W>(pub W);
 impl<W: Write> Write for Console<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {

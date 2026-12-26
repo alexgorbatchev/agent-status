@@ -225,3 +225,98 @@ fn explicit_tilde_and_environment_paths_follow_source_search_precedence() {
         database::resolve_path("auto", DatabaseSearch::Events, &empty, &empty, |_| None).is_err()
     );
 }
+
+#[test]
+fn events_decode_compressed_and_deduplicated_v20_payloads_and_v19_plain_rows() {
+    use agent_common::types::{EventData, HarnessType, TelemetryFrame};
+    use agent_status_store::write;
+
+    let temp = temporary();
+    let path = temp.path().join("v20.db");
+    let mut db = agent_status_store::open_writer(&path).unwrap();
+    let tx = db.transaction().unwrap();
+    let agent = agent_common::types::AgentState {
+        id: "env:pi:compressed".into(),
+        session_id: "compressed".into(),
+        harness: HarnessType::Pi,
+        environment: agent_common::types::EnvironmentInfo {
+            id: "env".into(),
+            label: "Local".into(),
+            hostname: "host".into(),
+            platform: "linux".into(),
+            user: "user".into(),
+            last_heartbeat_at: 1000,
+            ..Default::default()
+        },
+        project: agent_common::types::ProjectInfo {
+            id: "p".into(),
+            name: "P".into(),
+            canonical_root: "/p".into(),
+        },
+        workspace: agent_common::types::WorkspaceInfo {
+            branch: "main".into(),
+            cwd: "/p".into(),
+            ..Default::default()
+        },
+        activity: agent_common::types::AgentActivity {
+            lifecycle: agent_common::types::LifecycleState::Exited,
+            activity: agent_common::types::ActivityState::Idle,
+            first_started_at: 1000,
+            updated_at: 2000,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    write::save_agent(&tx, &agent).unwrap();
+    let medium_text = "medium compressed message payload ".repeat(12);
+    let large_text = "large deduplicated tool output payload\n".repeat(120);
+    for (ts, content, output) in [
+        (1000, Some(medium_text.clone()), None),
+        (2000, None, Some(large_text.clone())),
+    ] {
+        write::record_event(
+            &tx,
+            &TelemetryFrame {
+                agent_id: agent.id.clone(),
+                harness: HarnessType::Pi,
+                event_type: if output.is_some() {
+                    "tool_result"
+                } else {
+                    "agent_message"
+                }
+                .into(),
+                timestamp: ts,
+                data: EventData {
+                    content,
+                    tool_output: output,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            &Default::default(),
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+    drop(db);
+
+    let events = database::events(
+        &CancellationToken::new(),
+        &path,
+        "compressed",
+        &EventQuery {
+            descending: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        events[0].data.content.as_deref(),
+        Some(medium_text.as_str())
+    );
+    assert_eq!(
+        events[1].data.tool_output.as_deref(),
+        Some(large_text.as_str())
+    );
+}

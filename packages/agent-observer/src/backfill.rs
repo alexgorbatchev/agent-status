@@ -488,7 +488,8 @@ impl<'a> Session<'a> {
     }
 
     fn frame(&mut self, event: StoredEvent) -> TelemetryFrame {
-        let StoredEvent { parsed, source } = event;
+        let StoredEvent { mut parsed, source } = event;
+        agent_common::payload::sanitize_event_data(&mut parsed.data);
         let (project, workspace) = self.place(&parsed.cwd, &parsed.git_branch);
         let environment = &self.reader.environment;
         let harness = HarnessType::from(self.source.harness);

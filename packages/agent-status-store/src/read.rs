@@ -573,7 +573,9 @@ pub fn events(
     now: i64,
 ) -> Result<Vec<TelemetryFrame>> {
     let limit = if limit <= 0 { 100 } else { limit.min(1000) };
-    let query = "SELECT te.id,te.subagent_id,te.event_type,te.timestamp,te.data_json FROM telemetry_events te
+    let query = "SELECT te.id,te.subagent_id,te.event_type,te.timestamp,te.data_json,te.data_blob,tb.data
+        FROM telemetry_events te
+        LEFT JOIN telemetry_blobs tb ON tb.sha256=te.blob_sha256
         WHERE te.agent_id=? AND (?<=0 OR te.id<?) AND (? IS NULL OR te.subagent_id=?) ORDER BY te.id DESC LIMIT ?";
     let mut statement = db.prepare(query)?;
     let mut rows = statement.query(params![
@@ -592,7 +594,11 @@ pub fn events(
             Some(agent) => agent,
             None => metadata.insert(agent(db, id, now)?),
         };
-        let data: String = row.get(4)?;
+        let data_json: String = row.get(4)?;
+        let data_blob: Option<Vec<u8>> = row.get(5)?;
+        let blob_data: Option<Vec<u8>> = row.get(6)?;
+        let data =
+            crate::payload::decode_row(&data_json, data_blob.as_deref(), blob_data.as_deref())?;
         result.push(TelemetryFrame {
             version: "1.0".into(),
             seq: row.get(0)?,

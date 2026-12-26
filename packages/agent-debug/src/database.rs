@@ -158,10 +158,22 @@ pub fn events(
     } else {
         format!(" WHERE {}", clauses.join(" AND "))
     };
-    let mut query = format!(
-        "SELECT te.id,te.agent_id,te.subagent_id,te.event_type,te.timestamp,te.data_json,COALESCE(a.session_id,''),COALESCE(a.harness,''),COALESCE(r.pid,0) FROM telemetry_events te LEFT JOIN agents a ON te.agent_id=a.id LEFT JOIN runs r ON a.current_run_id=r.id{condition} ORDER BY te.id {}",
-        if options.descending { "DESC" } else { "ASC" }
-    );
+    let has_v20: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='telemetry_blobs')",
+        [],
+        |row| row.get(0),
+    )?;
+    let mut query = if has_v20 {
+        format!(
+            "SELECT te.id,te.agent_id,te.subagent_id,te.event_type,te.timestamp,te.data_json,COALESCE(a.session_id,''),COALESCE(a.harness,''),COALESCE(r.pid,0),te.data_blob,tb.data FROM telemetry_events te LEFT JOIN agents a ON te.agent_id=a.id LEFT JOIN runs r ON a.current_run_id=r.id LEFT JOIN telemetry_blobs tb ON tb.sha256=te.blob_sha256{condition} ORDER BY te.id {}",
+            if options.descending { "DESC" } else { "ASC" }
+        )
+    } else {
+        format!(
+            "SELECT te.id,te.agent_id,te.subagent_id,te.event_type,te.timestamp,te.data_json,COALESCE(a.session_id,''),COALESCE(a.harness,''),COALESCE(r.pid,0),NULL,NULL FROM telemetry_events te LEFT JOIN agents a ON te.agent_id=a.id LEFT JOIN runs r ON a.current_run_id=r.id{condition} ORDER BY te.id {}",
+            if options.descending { "DESC" } else { "ASC" }
+        )
+    };
     if options.limit > 0 {
         query.push_str(" LIMIT ?");
         values.push(Value::Integer(options.limit));
@@ -171,7 +183,14 @@ pub fn events(
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         check_cancel(cancel)?;
-        let data_json: String = row.get(5)?;
+        let raw_json: String = row.get(5)?;
+        let data_blob: Option<Vec<u8>> = row.get(9)?;
+        let blob_data: Option<Vec<u8>> = row.get(10)?;
+        let data_json = agent_status_store::decode_event_json(
+            &raw_json,
+            data_blob.as_deref(),
+            blob_data.as_deref(),
+        )?;
         // Invalid stored data must surface as a diagnostic, not silently become empty telemetry.
         let raw: serde_json::Value = if data_json.is_empty() {
             serde_json::json!({})

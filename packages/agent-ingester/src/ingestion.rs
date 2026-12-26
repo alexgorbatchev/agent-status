@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::Path,
+    time::Duration,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -270,6 +271,7 @@ pub struct Ingestion {
     db: Connection,
     classifier: Classifier,
     retention: Retention,
+    archival_event_retention: Duration,
 }
 impl Ingestion {
     pub fn open(path: impl AsRef<Path>, config: Config) -> Result<Self> {
@@ -283,7 +285,23 @@ impl Ingestion {
             db,
             classifier: Classifier::new(config),
             retention: Retention::default(),
+            archival_event_retention: crate::config::DEFAULT_ARCHIVAL_EVENT_RETENTION,
         }
+    }
+    /// Sets how long archival mode keeps raw telemetry events (`Duration::ZERO` disables expiry).
+    pub fn set_archival_event_retention(&mut self, retention: Duration) {
+        self.archival_event_retention = retention;
+    }
+    pub fn archival_event_retention(&self) -> Duration {
+        self.archival_event_retention
+    }
+    fn archival_event_cutoff(&self, now: i64) -> Option<i64> {
+        if self.retention != Retention::Archival || self.archival_event_retention.is_zero() {
+            return None;
+        }
+        let window_ms =
+            i64::try_from(self.archival_event_retention.as_millis()).unwrap_or(i64::MAX);
+        Some(now.saturating_sub(window_ms))
     }
     /// Applies and saves a requested mode, or continues the one saved in the database.
     pub fn configure_retention(&mut self, requested: Option<Retention>) -> Result<Retention> {
@@ -412,6 +430,7 @@ impl Ingestion {
                 return Err(Error::Retention);
             }
         }
+        let archival_cutoff = self.archival_event_cutoff(clock);
         let mut checkpoints = BTreeMap::new();
         let result = (|| {
             let tx = self.db.transaction()?;
@@ -435,6 +454,8 @@ impl Ingestion {
                     if frame.timestamp == 0 {
                         frame.timestamp = clock;
                     }
+                    // Strip inline image bytes and cap oversized text fields before classifying or persisting.
+                    agent_common::payload::sanitize_event_data(&mut frame.data);
                     frame.environment.id = environment.into();
                     // The ingestion connection's heartbeat is authoritative, not a transcript's event time.
                     frame.environment.last_heartbeat_at = clock;
@@ -540,6 +561,7 @@ impl Ingestion {
                     // sequence number or a copy from another environment.
                     if frame.is_historical
                         && let Some(stored) = &stored
+                        && archival_cutoff.is_none_or(|cutoff| frame.timestamp >= cutoff)
                     {
                         // Observation mode deleted the event before this became an archive.
                         write::restore_event(&tx, &frame, stored)?;
@@ -657,7 +679,9 @@ impl Ingestion {
                 }
                 // A stored session's header describes it and is not one of its records.
                 if !frame.is_historical || frame.source.is_some() {
-                    write::record_event(&tx, &frame, &contribution)?;
+                    let store_event =
+                        archival_cutoff.is_none_or(|cutoff| frame.timestamp >= cutoff);
+                    write::record_event_with_storage(&tx, &frame, &contribution, store_event)?;
                 }
                 if let Some(old) = stored.and_then(|stored| stored.native_session)
                     && frame.data.native_session.as_ref() != Some(&old)
@@ -915,9 +939,17 @@ impl Ingestion {
         tx.commit()?;
         Ok(id)
     }
-    /// Expires old history in observation mode; an archive keeps everything.
+    /// Expires old history in observation mode, and expires raw telemetry events past the
+    /// configured archival event retention window while keeping sessions, totals, and usage.
     pub fn prune(&mut self, now: i64) -> Result<()> {
         if self.retention == Retention::Archival {
+            let Some(cutoff) = self.archival_event_cutoff(now) else {
+                return Ok(());
+            };
+            let tx = self.db.transaction()?;
+            write::prune_events(&tx, cutoff)?;
+            tx.commit()?;
+            self.db.execute_batch("PRAGMA incremental_vacuum(1000)")?;
             return Ok(());
         }
         let tx = self.db.transaction()?;

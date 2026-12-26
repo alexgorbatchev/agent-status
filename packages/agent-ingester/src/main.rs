@@ -19,10 +19,13 @@ fn main() {
         "ingester",
         log_mode,
         |logging| -> Result<(), cli::Error> {
-            let Action::Serve(options) =
-                cli::parse(std::env::args_os(), mode, &mut io::stdout().lock())?
-            else {
-                return Ok(());
+            let options = match cli::parse(std::env::args_os(), mode, &mut io::stdout().lock())? {
+                Action::Printed => return Ok(()),
+                Action::Compact(compact) => {
+                    cli::run_compact(&compact, mode, &mut io::stdout().lock())?;
+                    return Ok(());
+                }
+                Action::Serve(options) => options,
             };
             let (config, file) = cli::logging_options(&options, mode);
             *logging = Logging::setup(cli::Console(io::stderr()), config, file)?;

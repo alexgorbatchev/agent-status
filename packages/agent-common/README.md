@@ -3,6 +3,7 @@
 # What It Does
 
 - **Telemetry contracts**: Serializes agent, observer, ingester, and server messages with their established JSON field names.
+- **Payload sanitization**: Strips inline image bytes to metadata (media type, byte size, SHA-256 hash, URL/file ID), scrubs embedded base64 data URIs, and truncates oversized text and JSON fields at 256 KiB.
 - **Observed usage**: Extracts explicit skill loads, skill invocations, slash commands, and MCP calls with stable replay identities.
 - **Context estimates**: Resolves model capacities and calculates utilization from token counts.
 - **Service logging**: Writes human output or machine logfmt with optional compressed disk rotation.
@@ -75,6 +76,7 @@ The final directory fallback is `~/.local/state/agent-status/logs`, or the OS te
 
 | Entry point | Result |
 | :--- | :--- |
+| `payload::{sanitize_event_data, sanitize_json_str}` | Strip inline image bytes to metadata and cap oversized text/JSON fields at 256 KiB. |
 | `usage::extract(&TelemetryFrame)` | Explicit observations with stable IDs and evidence. |
 | `usage::Report::new(agent_id, harness)` | Empty usage arrays and extractor-coverage descriptions. |
 | `models::resolve_context_window(model_id)` | Capacity estimate in tokens. |

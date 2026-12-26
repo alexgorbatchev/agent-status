@@ -1,5 +1,5 @@
 pub use agent_parser::{
-    DiffHunk, DiffLine, EventData, FileModification, NativeSession, TokenUsage,
+    DiffHunk, DiffLine, EventData, FileModification, Image, NativeSession, TokenUsage,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeMap};
 

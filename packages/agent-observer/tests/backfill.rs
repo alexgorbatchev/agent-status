@@ -42,6 +42,8 @@ impl Ingester {
                 "local",
                 "--retention-mode",
                 mode.as_str(),
+                "--archival-event-retention",
+                "0",
             ],
             cli_command_kit::Mode::Agent,
             &mut Vec::new(),
@@ -676,4 +678,39 @@ async fn waiting_for_the_ingester_does_not_hold_the_database_of_a_running_applic
         .unwrap();
     assert!(!is_busy, "the application can shrink its log");
     observer.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn backfill_strips_inline_base64_images_before_shipping() {
+    let (_dir, root) = root();
+    let home = root.join("home");
+    let fake_b64 = "q6ur".repeat(2048);
+    file(
+        &home,
+        ".pi/agent/sessions/work/img.jsonl",
+        format!(
+            "{}\n{}\n",
+            json!({"type":"session","id":"img","version":3,"cwd":"/work","timestamp":"2026-01-01T00:00:00Z"}),
+            json!({"type":"message","id":"m1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":[{"type":"text","text":"look"},{"type":"image","mimeType":"image/png","data":fake_b64}]}})
+        ),
+    );
+    let ingester = Ingester::start(&root, "img", "127.0.0.1:0", Retention::Archival).await;
+    let log = run_daemon(&home, &root, &ingester, "backfill_finished").await;
+    assert!(log.contains("imported=1"), "{log}");
+
+    let db = ingester.db();
+    let agents = read::agents(&db, &Default::default(), 1_800_000_000_000).unwrap();
+    assert_eq!(agents.len(), 1);
+    let events = read::events(&db, &agents[0].id, 10, 0, None, 1_800_000_000_000).unwrap();
+    let img_event = events
+        .iter()
+        .find(|event| !event.data.images.is_empty())
+        .expect("image metadata preserved");
+    assert!(img_event.data.images[0].data.is_empty());
+    assert_eq!(img_event.data.images[0].media_type, "image/png");
+    assert_eq!(
+        img_event.data.native.as_ref().unwrap()["strippedImages"][0]["byteSize"],
+        2048 * 3
+    );
+    ingester.stop().await;
 }

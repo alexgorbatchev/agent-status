@@ -3,7 +3,8 @@
 # What It Does
 
 - **Durable state**: Stores environments, runs, agents, telemetry, observer cursors, explicit skill, command, and MCP usage, and per-machine ingest token digests.
-- **Historical upgrades**: Migrates schema versions 1–19 and backfills usage from retained telemetry.
+- **Historical upgrades**: Migrates schema versions 1–20 and backfills usage from retained telemetry.
+- **Compressed, deduplicated payloads**: Zstd-compresses medium and large telemetry payloads and deduplicates repeated large payloads by SHA-256 with reference-counted cleanup and offline streaming compaction.
 - **Incremental reclamation**: An existing database is rebuilt once to enable incremental auto-vacuum. The rebuild can require up to twice the database size in free disk space and truncates the WAL afterward.
 - **Dashboard queries**: Reads filtered agents, projects, attention counts, paginated events, subagents, and usage summaries.
 - **Read-only access**: Opens dashboard databases without creating or upgrading them.
@@ -62,7 +63,8 @@ fn main() -> agent_status_store::Result<()> {
 | `read::event_source` | The stored delivery of an event's source, with the tokens and cost it added |
 | `write::save_retention`, `read::retention` | The saved retention mode |
 | `read::live_since` | Start of the 30-day live window used by `projects`, `status` and dashboard filters |
-| `write::prune` | Event, agent, and run retention inside a transaction |
+| `write::{prune, prune_events}` | Observation full pruning or archival raw-event-only pruning inside a transaction |
+| `compact::compact_database` | Offline read-only streaming scrub, compression, deduplication, and compaction into a new database |
 | `read::{agent, agents, projects, environments}` | Typed dashboard state and filtering |
 | `read::{status, last_sequence}` | Snapshot fleet totals and persisted delivery progress |
 | `read::{events, distinct_subagents, usage}` | Paginated history and durable usage summaries |

@@ -30,6 +30,8 @@ pub async fn telemetry_frame(
     let (project, workspace) = resolver
         .resolve(cancel, &event.parsed.cwd, &event.parsed.git_branch)
         .await?;
+    let mut data = event.parsed.data;
+    agent_common::payload::sanitize_event_data(&mut data);
     Ok(TelemetryFrame {
         version: "1.0".into(),
         env_id: environment.id.clone(),
@@ -44,7 +46,7 @@ pub async fn telemetry_frame(
         workspace,
         timestamp: event.parsed.timestamp,
         event_type: event.parsed.event_type,
-        data: event.parsed.data,
+        data,
         source: event.source.map(|source| EventSource {
             id: source.id,
             revision: source.revision,

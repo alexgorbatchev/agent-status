@@ -176,3 +176,56 @@ async fn initialization_failure_joins_transport_and_returns_watcher_error() {
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn telemetry_frame_strips_inline_images_and_caps_oversized_text() {
+    use agent_common::types::{EventData, Image};
+    use agent_observer::git::Resolver;
+    use agent_parser::ParsedEvent;
+    use agent_watcher::{Event, Harness};
+
+    let cancel = CancellationToken::new();
+    let resolver = Resolver::default();
+    let env = EnvironmentInfo {
+        id: "env".into(),
+        label: "Local".into(),
+        hostname: "host".into(),
+        platform: "linux".into(),
+        user: "user".into(),
+        ..Default::default()
+    };
+    let event = Event {
+        harness: Harness::Codex,
+        session_id: "s1".into(),
+        subagent_id: None,
+        pid: 123,
+        harness_version: "1.0".into(),
+        parsed: ParsedEvent {
+            event_type: "tool_result".into(),
+            timestamp: 1000,
+            cwd: "/tmp".into(),
+            git_branch: String::new(),
+            data: EventData {
+                images: vec![Image {
+                    media_type: "image/png".into(),
+                    data: "q6ur".repeat(1024),
+                    ..Default::default()
+                }],
+                tool_output: Some("A".repeat(300 * 1024)),
+                ..Default::default()
+            },
+            record: None,
+        },
+        source: None,
+    };
+    let frame = runtime::telemetry_frame(&cancel, &env, &resolver, event)
+        .await
+        .unwrap();
+    assert!(frame.data.images[0].data.is_empty());
+    assert_eq!(frame.data.images[0].media_type, "image/png");
+    assert_eq!(
+        frame.data.native.as_ref().unwrap()["strippedImages"][0]["byteSize"],
+        1024 * 3
+    );
+    assert!(frame.data.tool_output.as_ref().unwrap().len() <= 256 * 1024);
+}

@@ -4,7 +4,7 @@ description: Use when operating agent-ingester to receive, classify, persist, an
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 12:27
-  last_modified: 2026-12-23 19:20
+  last_modified: 2026-12-26 14:25
   status: current
 ---
 
@@ -38,6 +38,7 @@ Explicit flags override environment settings.
 | --db | string | empty | Runtime default: XDG_DATA_HOME/agent-status/agent-status.db, then ~/.local/share/agent-status/agent-status.db. |
 | --notify-sock | string | empty | Runtime default: XDG_RUNTIME_DIR/agent-status/notify.sock, then the system /tmp directory's agent-status/notify.sock. |
 | --retention-mode | string | empty | AGENT_STATUS_RETENTION_MODE overrides default; `observation` or `archival`, anything else fails startup. Empty continues the mode saved in the database, or observation for a new one. |
+| --archival-event-retention | duration | 180d | AGENT_STATUS_ARCHIVAL_EVENT_RETENTION overrides default; expires raw telemetry events older than this age in archival mode while keeping sessions, totals, usage, and source records. Accepts `0` (unlimited), `<N>d`, or Go durations; invalid values fail startup. |
 | --no-summarize | bool | false | AGENT_STATUS_NO_SUMMARIZE=1 disables summaries; --no-summarize=false re-enables them. |
 | --litellm-url | string | empty | LITELLM_BASE_URL, then OPENAI_BASE_URL; OpenAI-compatible base URL. |
 | --litellm-key | string | empty | LITELLM_API_KEY, then LITELLM_KEY, then OPENAI_API_KEY. |
@@ -95,14 +96,35 @@ resent event is acknowledged but stored and counted once, even after its telemet
 no setting. Events from older observers, and those stored before the upgrade, cannot be matched.
 
 Observation mode deletes telemetry older than 48h and agents idle for 30d every hour. Archival mode
-deletes neither. The database remembers its mode, so dropping the setting does not expire an archive.
-Explicitly starting an archive with `observation` permanently deletes its old history at the next
-cleanup, within an hour. The dashboard shows agents updated in the last 30d in both
-modes. The `/ws/ingest` upgrade response reports the mode in an `agent-status-retention` header.
-`agent-status-database` identifies the database. Frames marked `isHistorical` import stored sessions
-and are refused with code `retention` in observation mode. Code `unsourced` refuses a copy or a
-subagent of a session with events from before sources were recorded, until the machine that ran it
-imports it. An archive that is switched to observation gets a new database ID.
+keeps sessions, runs, summaries, token/cost totals, usage observations, and event sources forever,
+and expires raw telemetry events older than `--archival-event-retention` (default `180d`; `0` keeps
+raw events forever). Inline image bytes are stripped to metadata (media type, byte size, SHA-256
+hash, and any URL/file ID), embedded base64 images are scrubbed from tool outputs, text and
+structured JSON fields are capped at 256 KiB with a truncation marker, and stored payloads are
+zstd-compressed and deduplicated by SHA-256. The database remembers its retention mode, so dropping
+the setting does not expire an archive. Explicitly starting an archive with `observation`
+permanently deletes its old history at the next cleanup, within an hour. The dashboard shows agents
+updated in the last 30d in both modes. The `/ws/ingest` upgrade response reports the mode in an
+`agent-status-retention` header. `agent-status-database` identifies the database. Frames marked
+`isHistorical` import stored sessions and are refused with code `retention` in observation mode;
+historical frames older than the archival event retention window record session metadata, totals,
+usage, and sources without storing raw event rows. Code `unsourced` refuses a copy or a subagent of
+a session with events from before sources were recorded, until the machine that ran it imports it.
+An archive that is switched to observation gets a new database ID.
+
+## Offline database compaction
+
+`agent-ingester compact` streams an existing SQLite database (read-only) into a brand-new compacted
+file: it strips inline image bytes, truncates text/JSON fields over 256 KiB, zstd-compresses and
+SHA-256-deduplicates event payloads, and optionally expires old raw events while preserving every
+session, run, token/cost total, usage observation, event source, and ingest token. Refuses an
+existing output path.
+
+| Flag | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| --input, -i | string | empty | Source SQLite database path; defaults to the standard runtime database path. |
+| --output, -o | string | required | Destination SQLite database path (must not already exist). |
+| --event-retention | duration | 180d | Expire raw telemetry events older than this age (`0` keeps all raw events). |
 
 ## Summaries, focus and logging
 

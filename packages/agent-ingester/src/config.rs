@@ -30,6 +30,9 @@ impl Paths {
 pub fn nonempty(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
     lookup(name).filter(|value| !value.is_empty())
 }
+/// Default age after which archival mode expires raw telemetry events while keeping sessions and totals.
+pub const DEFAULT_ARCHIVAL_EVENT_RETENTION: Duration = Duration::from_secs(180 * 24 * 3600);
+
 pub fn duration(value: &str) -> Result<Duration, String> {
     if matches!(value, "0" | "+0" | "-0") {
         return Ok(Duration::ZERO);
@@ -41,4 +44,23 @@ pub fn duration(value: &str) -> Result<Duration, String> {
     u64::try_from(nanos)
         .map(Duration::from_nanos)
         .map_err(|_| "duration must be nonnegative".into())
+}
+
+/// Parses a retention duration supporting `0` (unlimited), `<N>d` day counts, or Go durations.
+pub fn retention_duration(value: &str) -> Result<Duration, String> {
+    let trimmed = value.trim();
+    if matches!(trimmed, "0" | "+0" | "-0" | "0d") {
+        return Ok(Duration::ZERO);
+    }
+    if let Some(days) = trimmed.strip_suffix('d') {
+        let count: u64 = days
+            .parse()
+            .map_err(|_| "expected a nonnegative duration such as 180d, 720h, or 0".to_string())?;
+        let secs = count
+            .checked_mul(86_400)
+            .ok_or_else(|| "duration overflows supported range".to_string())?;
+        return Ok(Duration::from_secs(secs));
+    }
+    duration(trimmed)
+        .map_err(|_| "expected a nonnegative duration such as 180d, 720h, or 0".to_string())
 }

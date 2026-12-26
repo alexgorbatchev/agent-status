@@ -2,9 +2,13 @@
 //! Callers own native `rusqlite::Connection` and `Transaction` values.
 #![doc = include_str!("../README.md")]
 
+pub mod compact;
+pub mod payload;
 pub mod read;
 pub mod schema;
 pub mod write;
+
+pub use payload::decode_row as decode_event_json;
 
 use rusqlite::{Connection, OpenFlags};
 use std::{path::Path, time::Duration};
@@ -67,6 +71,8 @@ pub enum Error {
     AutoVacuum(#[source] rusqlite::Error),
     #[error("stored telemetry JSON is invalid")]
     Json(#[from] serde_json::Error),
+    #[error("telemetry payload compression failed")]
+    Compression(#[source] std::io::Error),
     #[error("database filesystem operation failed")]
     Io(#[from] std::io::Error),
     #[error("agent not found")]

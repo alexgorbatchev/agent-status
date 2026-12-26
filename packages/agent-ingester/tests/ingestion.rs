@@ -604,8 +604,11 @@ fn an_edited_record_replaces_its_usage_even_after_its_event_expired() {
 
 #[test]
 fn an_archive_keeps_history_until_observation_is_requested_explicitly() {
+    use std::time::Duration;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.sqlite");
+    let within_window = 1000 + 179 * 24 * 3600 * 1000;
+    let past_window = 1000 + 181 * 24 * 3600 * 1000;
     let later = 1000 + read::LIVE_WINDOW_MS * 100;
     let open = |requested, expected| {
         let mut ingest = Ingestion::open(&path, Config::default()).unwrap();
@@ -620,14 +623,25 @@ fn an_archive_keeps_history_until_observation_is_requested_explicitly() {
             1002,
         )
         .unwrap();
+    // Within 180 days, archival mode keeps both raw events and sessions.
+    ingest.prune(within_window).unwrap();
+    assert_eq!(stored(&ingest).len(), 2);
+    // With archival event retention disabled (0), raw events survive indefinitely.
+    ingest.set_archival_event_retention(Duration::ZERO);
     ingest.prune(later).unwrap();
     assert_eq!(stored(&ingest).len(), 2);
     drop(ingest);
 
-    // Losing the setting in a redeploy must not delete the archive.
+    // Losing the retention-mode setting in a redeploy must not delete the archive's sessions,
+    // while default 180-day archival event expiry trims old raw events and keeps sessions/totals.
     let mut ingest = open(None, Retention::Archival);
-    ingest.prune(later).unwrap();
-    assert_eq!(stored(&ingest).len(), 2);
+    assert_eq!(
+        ingest.archival_event_retention(),
+        Duration::from_secs(180 * 24 * 3600)
+    );
+    ingest.prune(past_window).unwrap();
+    assert!(stored(&ingest).is_empty());
+    assert!(read::agent(ingest.connection(), "agent", past_window).is_ok());
     drop(ingest);
 
     let mut ingest = open(Some(Retention::Observation), Retention::Observation);
@@ -636,6 +650,89 @@ fn an_archive_keeps_history_until_observation_is_requested_explicitly() {
     assert!(read::agent(ingest.connection(), "agent", later).is_err());
     drop(ingest);
     open(None, Retention::Observation);
+}
+
+#[test]
+fn ingestion_strips_inline_images_truncates_oversized_fields_and_skips_expired_archival_events() {
+    use std::time::Duration;
+    let mut ingest = Ingestion::open(":memory:", Config::default()).unwrap();
+    ingest
+        .configure_retention(Some(Retention::Archival))
+        .unwrap();
+    ingest.set_archival_event_retention(Duration::from_secs(180 * 24 * 3600));
+    let now = 2_000_000_000_000i64;
+    let old = now - 200 * 24 * 3600 * 1000;
+
+    // Recent frame with inline image and >256 KiB tool output is sanitized before storage and broadcast.
+    let mut recent = frame(1, "tool_result");
+    recent.timestamp = now - 1000;
+    recent.source = Some(EventSource {
+        id: "recent-1".into(),
+        revision: Some("r1".into()),
+        updated_at: Some(now - 1000),
+    });
+    recent.data.images = vec![Image {
+        media_type: "image/png".into(),
+        data: "q6ur".repeat(2048),
+        ..Default::default()
+    }];
+    recent.data.tool_output = Some("X".repeat(300 * 1024));
+    let batch = ingest.process_frames("env", &[recent], now).unwrap();
+    assert!(batch.events[0].data.images[0].data.is_empty());
+    assert!(batch.events[0].data.tool_output.as_ref().unwrap().len() <= 256 * 1024);
+
+    let saved = read::events(ingest.connection(), "agent", 10, 0, None, now).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].data.images[0].data.is_empty());
+    assert_eq!(saved[0].data.images[0].media_type, "image/png");
+    assert_eq!(
+        saved[0].data.native.as_ref().unwrap()["strippedImages"][0]["byteSize"],
+        2048 * 3
+    );
+    assert!(saved[0].data.tool_output.as_ref().unwrap().len() <= 256 * 1024);
+
+    // Historical frame older than 180d updates session totals/sources without writing raw telemetry_events.
+    let mut ancient = frame(2, "turn_end");
+    ancient.is_historical = true;
+    ancient.timestamp = old;
+    ancient.source = Some(EventSource {
+        id: "ancient-1".into(),
+        revision: Some("r1".into()),
+        updated_at: Some(old),
+    });
+    ancient.data.usage = Some(TokenUsage {
+        input: 77,
+        output: 33,
+        total: 110,
+        ..Default::default()
+    });
+    ingest
+        .process_frames("env", &[ancient.clone()], now)
+        .unwrap();
+    assert_eq!(
+        read::agent(ingest.connection(), "agent", now)
+            .unwrap()
+            .activity
+            .usage
+            .total,
+        110
+    );
+    // Only the recent event is in telemetry_events; the 200-day-old historical frame was not stored raw.
+    assert_eq!(
+        read::events(ingest.connection(), "agent", 10, 0, None, now)
+            .unwrap()
+            .len(),
+        1
+    );
+    // Replaying the same ancient historical frame does not restore it either.
+    ancient.seq = 3;
+    ingest.process_frames("env", &[ancient], now).unwrap();
+    assert_eq!(
+        read::events(ingest.connection(), "agent", 10, 0, None, now)
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

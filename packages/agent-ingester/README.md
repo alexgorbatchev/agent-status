@@ -21,7 +21,7 @@
 - The database is `$XDG_DATA_HOME/agent-status/agent-status.db`, falling back to `~/.local/share/agent-status/agent-status.db`. The notification socket is `$XDG_RUNTIME_DIR/agent-status/notify.sock`, falling back to `/tmp/agent-status/notify.sock`; its permissions are 0600.
 - Ingest tokens are `ast_` plus 43 base64url characters from 32 operating-system random bytes. The database stores only SHA-256 digests; the secret is returned once at creation. They authenticate `/ws/ingest` only, record their last use, and never authorize internal routes. Revoking one closes the connections it authenticated. Active digests are held in memory, so unknown secrets are refused without database work.
 - Token management requires a nonempty operator token; with `--token ""` it always returns 401 while the agent controls stay open. Token responses carry `Cache-Control: no-store`.
-- Reconciliation checks local processes at startup and every 30 seconds. In observation mode, hourly maintenance removes telemetry older than 48 hours and agents idle for 30 days, with associated stale usage and runs. Archival mode removes none of it, so the database keeps growing. The database remembers its mode when the setting is absent. Explicitly switching an archive to observation permanently deletes its old history within an hour.
+- Reconciliation checks local processes at startup and every 30 seconds. In observation mode, hourly maintenance removes telemetry older than 48 hours and agents idle for 30 days, with associated stale usage and runs. Archival mode keeps sessions, runs, summaries, token/cost totals, usage observations, and event sources forever while expiring raw telemetry events older than `--archival-event-retention` (default `180d`; `0` disables expiry). Inline image bytes are stripped to metadata, oversized text/JSON fields are truncated at 256 KiB, and stored event payloads are zstd-compressed and SHA-256 deduplicated. The database remembers its mode when the setting is absent. Explicitly switching an archive to observation permanently deletes its old history within an hour.
 - Optional summaries send bounded, recursively scrubbed event context to configured providers. Provider billing applies. Each provider has a ten-second deadline; failures preserve deterministic summaries. Up to ten pending contexts per agent are retained, favoring newer work.
 - Slow notification consumers are disconnected. An existing active socket or unrelated file at the configured path causes startup failure; it is preserved.
 - Daemon stdout is empty. Diagnostics go to stderr and, by default, rotating disk logs. `AGENT=1` selects compact output; displayed home paths fold to `~`. Metadata and orderly shutdown exit 0; argument, startup, runtime, and output errors exit 1.
@@ -66,7 +66,8 @@ Explicit flags override environment defaults.
 | `--token <token>` | — | `AGENT_STATUS_TOKEN` or development token | Operator authentication for ingest and internal controls. |
 | `--db <path>` | — | XDG data database | Shared SQLite database. |
 | `--notify-sock <path>` | — | XDG runtime notification socket | Local subscriber socket. |
-| `--retention-mode <mode>` | — | `AGENT_STATUS_RETENTION_MODE`, the database's last mode, or `observation` | `observation` expires history; `archival` keeps it. |
+| `--retention-mode <mode>` | — | `AGENT_STATUS_RETENTION_MODE`, the database's last mode, or `observation` | `observation` expires history; `archival` keeps sessions/totals and bounds raw events. |
+| `--archival-event-retention <duration>` | — | `AGENT_STATUS_ARCHIVAL_EVENT_RETENTION` or `180d` | Age after which archival mode expires raw telemetry events (`0` disables expiry). |
 | `--no-summarize[=true|false]` | — | `AGENT_STATUS_NO_SUMMARIZE=1` or false | Disable provider summaries; explicit false enables them. |
 | `--litellm-url <url>` | — | Provider URL environment settings | OpenAI-compatible base URL. |
 | `--litellm-key <key>` | — | Provider key environment settings | OpenAI-compatible API key. |
@@ -78,7 +79,7 @@ Explicit flags override environment defaults.
 | `--help` | `-h` | false | Print help. |
 | `--version` | `-V` | false | Print raw version. |
 
-Bare `skill` prints the installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-ingester`. `completion bash|zsh|fish|powershell` prints a shell script. `help [COMMAND]...` prints command help. The full interface, environment settings, API contracts, and examples are in [the operational skill](../../skills/agent-ingester/SKILL.md).
+Bare `skill` prints the installation pointer. `skill install <dir>` uses Git to fetch the guide and its companion files into `<dir>/agent-ingester`. `compact --output <dest.db> [--input <src.db>] [--event-retention <duration>]` scrubs inline images, truncates oversized fields, compresses, deduplicates, and compacts an existing database into a new file. `completion bash|zsh|fish|powershell` prints a shell script. `help [COMMAND]...` prints command help. The full interface, environment settings, API contracts, and examples are in [the operational skill](../../skills/agent-ingester/SKILL.md).
 
 # Behavior and limits
 
