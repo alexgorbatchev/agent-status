@@ -27,7 +27,7 @@ test-stories pattern="":
 # Run policy checks and TypeScript compiler check
 lint:
     bun run check
-    bun node_modules/@typescript/native/bin/tsc --noEmit
+    bun check --no-script
     bun ts-unused tsconfig.json
 
 # Run policy checks followed by unit test suite
