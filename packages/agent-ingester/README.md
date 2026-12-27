@@ -51,7 +51,7 @@ AGENT_STATUS_NO_SUMMARIZE=1 agent-ingester --addr 127.0.0.1:4501
 Sample Output for `--version`:
 
 ```text
-0.1.2
+0.1.3
 ```
 
 In another terminal, `curl http://127.0.0.1:4501/healthz` returns `ok` followed by a newline.

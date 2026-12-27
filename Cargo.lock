@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "agent-ingester"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "agent-common",
  "agent-status-store",
@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "agent-observer"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "agent-common",
  "agent-ingester",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "agent-server"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "agent-common",
  "agent-status-store",

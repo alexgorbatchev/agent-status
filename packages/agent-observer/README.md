@@ -49,7 +49,7 @@ AGENT=1 agent-observer --log-level debug
 Sample output from `agent-observer --version`:
 
 ```text
-0.1.2
+0.1.3
 ```
 
 # Options & Flags

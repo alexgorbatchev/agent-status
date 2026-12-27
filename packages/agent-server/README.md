@@ -45,7 +45,7 @@ AGENT=1 agent-server --ingester-url http://127.0.0.1:4501 --cors-origin http://l
 Sample output from `agent-server --version`:
 
 ```text
-0.1.2
+0.1.3
 ```
 
 # Options & Flags
