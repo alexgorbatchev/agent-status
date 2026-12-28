@@ -1,6 +1,7 @@
-import type { StorybookConfig } from "@storybook/react-vite";
-import tailwindcss from "@tailwindcss/vite";
-import { mergeConfig } from "vite";
+import { mergeRsbuildConfig } from "@rsbuild/core";
+import { pluginReact } from "@rsbuild/plugin-react";
+import tailwindcss from "@tailwindcss/postcss";
+import type { StorybookConfig } from "storybook-react-rsbuild";
 
 const interactionTests = process.env.AGENT_STATUS_STORYBOOK_TEST === "1";
 
@@ -10,12 +11,19 @@ const config: StorybookConfig = {
   features: interactionTests ? { docgenServer: false } : undefined,
   typescript: interactionTests ? { reactDocgen: false } : undefined,
   framework: {
-    name: "@storybook/react-vite",
-    options: {},
+    name: "storybook-react-rsbuild",
+    options: interactionTests ? { builder: { lazyCompilation: false } } : {},
   },
-  viteFinal(config) {
-    return mergeConfig(config, {
-      plugins: [tailwindcss()],
+  rsbuildFinal(rsbuildConfig) {
+    return mergeRsbuildConfig(rsbuildConfig, {
+      plugins: [pluginReact()],
+      tools: {
+        postcss: {
+          postcssOptions: {
+            plugins: [tailwindcss()],
+          },
+        },
+      },
     });
   },
 };

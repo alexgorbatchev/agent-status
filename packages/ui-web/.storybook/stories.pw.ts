@@ -25,7 +25,6 @@ test("Storybook play tests", async ({ baseURL }) => {
         // Storybook 11.1 reads its own deprecated global while serializing interaction events.
         if (
           message.type() === "warning" &&
-          message.location().url.includes("/node_modules/storybook/dist/preview/") &&
           message.text() ===
             "`@storybook/global` is deprecated and will be removed in Storybook 12, use `globalThis` instead. See https://github.com/storybookjs/storybook/blob/next/MIGRATION.md#storybookglobal-is-deprecated"
         ) {
