@@ -8,7 +8,7 @@
     "check": "bun run typescript-ai-policy -- check",
     "typecheck": "bun check --no-script",
     "lint": "bun run check && bun run typecheck && bun ts-unused tsconfig.json",
-    "storybook": "storybook dev",
+    "storybook": "bun ./node_modules/.bin/storybook dev",
     "test": "bun run check && NODE_ENV=test bun test src",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui"
@@ -29,12 +29,11 @@
     "xstate": "^5.33.5"
   },
   "devDependencies": {
+    "@alexgorbatchev/bun-browser-test": "github:alexgorbatchev/bun-browser-test#6d799968692cd52ba8481689bc86773bd7df3c4c",
     "@alexgorbatchev/storybook-test-runner-bun": "1.1.6",
     "@alexgorbatchev/typescript-ai-policy": "github:alexgorbatchev/typescript-ai-policy#c89246c09538b25e177d9184fa3a92d932f66615",
     "@playwright/test": "1.66.1",
-    "@rsbuild/core": "^2.3.10",
-    "@rsbuild/plugin-react": "^2.1.1",
-    "@storybook/react": "^11.1.0",
+    "@storybook/react": "11.1.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/bun": "latest",
     "@types/react": "^19.3.4",
@@ -43,7 +42,6 @@
     "monocart-coverage-reports": "2.13.2",
     "playwright": "1.66.1",
     "storybook": "^11.1.0",
-    "storybook-react-rsbuild": "^4.1.0",
     "ts-unused": "github:alexgorbatchev/ts-unused#a1a920fc1ba8cdc77656dc187b84445ca8e392fb",
     "typescript": "6.0.3"
   }
